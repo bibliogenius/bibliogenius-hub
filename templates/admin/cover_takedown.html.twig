@@ -1,0 +1,124 @@
+{% extends '@EasyAdmin/page/content.html.twig' %}
+
+{% block page_title %}Cover takedown{% endblock %}
+
+{% block main %}
+<p>
+    For a rights holder's request to remove a cover from the directory. Paste the book's ISBN,
+    or the image URL if the request contains one, check the thumbnail, then remove it.
+    The cover stays on the owner's device and with their direct contacts: only the directory stops serving it.
+</p>
+
+<form method="get" action="{{ path('admin_cover_takedown_index') }}" class="mb-4" role="search">
+    <label for="cover-takedown-q" class="form-label">ISBN or cover image URL</label>
+    <div class="d-flex gap-2">
+        <input type="text" id="cover-takedown-q" name="q" value="{{ query }}" class="form-control"
+               placeholder="978-2-07-036822-8 or https://.../api/directory/&lt;node&gt;/covers/&lt;book&gt;" required>
+        <button type="submit" class="btn btn-primary">Search</button>
+    </div>
+</form>
+
+{% if result is not null %}
+<section aria-labelledby="cover-takedown-results">
+    <h2 id="cover-takedown-results" class="h5">Results</h2>
+
+    {% if result.kind == 'invalid' %}
+        <p class="text-danger">Not an ISBN or a directory cover URL.</p>
+    {% elseif result.matches is empty %}
+        <p>
+            No cover stored on the hub for this book.
+            {% if result.kind == 'isbn' %}
+                Libraries with an encrypted catalog cannot be searched by ISBN: ask the requester for the image URL.
+            {% endif %}
+        </p>
+    {% else %}
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">Cover</th>
+                    <th scope="col">Library</th>
+                    <th scope="col">Book</th>
+                    <th scope="col">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for m in result.matches %}
+                <tr>
+                    <td>
+                        {% if m.stored %}
+                            <img src="{{ path('api_directory_cover_get', {nodeId: m.node_id, bookId: m.book_id}) }}"
+                                 alt="Stored cover{{ m.title ? ' of ' ~ m.title : '' }}" width="80" loading="lazy">
+                        {% else %}
+                            <span class="text-muted">No file stored</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {{ m.library ?? 'Unknown library' }}<br>
+                        <code class="mono">{{ m.node_id }}</code>
+                    </td>
+                    <td>
+                        {{ m.title ?? '' }}<br>
+                        <code class="mono">{{ m.book_id }}</code>
+                    </td>
+                    <td>
+                        {% if m.blocked %}
+                            <span class="badge bg-secondary">Blocked</span>
+                        {% endif %}
+                        {% if m.stored or not m.blocked %}
+                        <form method="post" action="{{ path('admin_cover_takedown_block') }}">
+                            <input type="hidden" name="_token" value="{{ csrf_token(csrf_id) }}">
+                            <input type="hidden" name="node_id" value="{{ m.node_id }}">
+                            <input type="hidden" name="book_id" value="{{ m.book_id }}">
+                            <input type="hidden" name="q" value="{{ query }}">
+                            <label for="reason-{{ loop.index }}" class="form-label small">Reason (who asked, when)</label>
+                            <input type="text" id="reason-{{ loop.index }}" name="reason" maxlength="500" class="form-control form-control-sm mb-1">
+                            <button type="submit" class="btn btn-sm btn-danger">Remove from the directory</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+</section>
+{% endif %}
+
+<section aria-labelledby="cover-takedown-blocks" class="mt-4">
+    <h2 id="cover-takedown-blocks" class="h5">Removed covers</h2>
+    {% if blocks is empty %}
+        <p>None.</p>
+    {% else %}
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">Library</th>
+                    <th scope="col">Book</th>
+                    <th scope="col">Removed at (UTC)</th>
+                    <th scope="col">Reason</th>
+                    <th scope="col">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for b in blocks %}
+                <tr>
+                    <td><code class="mono">{{ b.node_id }}</code></td>
+                    <td><code class="mono">{{ b.book_id }}</code></td>
+                    <td>{{ b.created_at }}</td>
+                    <td>{{ b.reason ?? '' }}</td>
+                    <td>
+                        <form method="post" action="{{ path('admin_cover_takedown_unblock') }}">
+                            <input type="hidden" name="_token" value="{{ csrf_token(csrf_id) }}">
+                            <input type="hidden" name="node_id" value="{{ b.node_id }}">
+                            <input type="hidden" name="book_id" value="{{ b.book_id }}">
+                            <input type="hidden" name="q" value="{{ query }}">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">Restore</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+</section>
+{% endblock %}

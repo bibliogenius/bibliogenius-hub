@@ -114,7 +114,7 @@ class HubEventLogger
     private function sanitizeContext(array $context): array
     {
         $safe = [];
-        $allowed = ['uuid', 'mailbox', 'node_id', 'name', 'size', 'msg_id', 'count', 'status', 'reason'];
+        $allowed = ['uuid', 'mailbox', 'node_id', 'book_id', 'name', 'size', 'msg_id', 'count', 'status', 'reason'];
         foreach ($context as $key => $value) {
             if (!in_array($key, $allowed, true)) {
                 continue;

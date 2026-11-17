@@ -57,6 +57,21 @@ Edit `.env.local` to configure your database connection:
 DATABASE_URL="postgresql://user:password@127.0.0.1:5432/bibliohub"
 ```
 
+## 🧰 Operations
+
+### Taking a directory cover down
+
+When a rights holder asks for a cover to be removed from the directory:
+
+1. Back office, **Directory > Cover takedown**: paste the book's ISBN, or the image URL (`/api/directory/<nodeId>/covers/<bookId>`) if the request contains one.
+2. Check the thumbnail, enter who asked and when, then click **Remove from the directory**.
+
+The stored file is deleted and the cover is blocked: the owner's app keeps uploading it, and the hub acknowledges the upload without storing it, so the owner sees no error. The block covers the hub directory only, not the owner's device or the contacts they share with directly, and survives the library's removal from the directory. **Restore** in the "Removed covers" list lifts it; the cover comes back at the owner's next upload.
+
+The ISBN search only lists libraries whose cover for that book is stored on the hub, and cannot read encrypted catalogs: for those, the image URL is the only way in. Every removal and restore is recorded in Hub Events.
+
+Without the back office, inside the hub container: `php bin/console app:cover-block add|remove|list <nodeId> <bookId> [--reason=...]`.
+
 ## 🔗 Related Repositories
 
 - [**bibliogenius**](https://codeberg.org/bibliogenius/bibliogenius): The library nodes that register with and relay through this Hub.

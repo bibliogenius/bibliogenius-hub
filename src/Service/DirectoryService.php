@@ -712,8 +712,8 @@ class DirectoryService
      * A node's cover directory, or null for a node id that cannot be joined
      * onto the covers directory without escaping it. Registration only bounds
      * the node id's length, so ".", ".." and separators all reach here, from
-     * the database as well as from the filesystem. Same rule as the cover
-     * routes' isSafePathComponent.
+     * the database as well as from the filesystem. Same rule as
+     * isCoverTarget().
      */
     private function coverDirectoryOf(string $nodeId): ?string
     {
@@ -777,15 +777,9 @@ class DirectoryService
             if (!is_array($entry)) {
                 continue;
             }
-            // Current clients key covers by the owner's book uuid, sent as
-            // `book_uuid`; catalogs from pre-uuid clients carried an integer
-            // `book_id`. Both generations coexist in cached_catalogs, and
-            // covers on disk are named by whichever id uploaded them.
-            $bookId = $entry['book_uuid'] ?? $entry['book_id'] ?? null;
-            if (is_int($bookId) && $bookId > 0) {
-                $keep[(string) $bookId] = true;
-            } elseif (is_string($bookId) && self::isUuidBookId($bookId)) {
-                $keep[strtolower($bookId)] = true;
+            $bookId = self::coverBookIdOf($entry);
+            if ($bookId !== null) {
+                $keep[$bookId] = true;
             }
         }
 
@@ -862,6 +856,49 @@ class DirectoryService
             ]);
         }
         return $deleted;
+    }
+
+    /**
+     * Guard shared by the cover routes and the takedown command. Both segments
+     * are joined onto the covers directory to name a file, so the node id has
+     * to be a safe path component (registration only bounds its length) and
+     * the book id a shape clients actually key covers by, no longer than the
+     * cover_blocks key.
+     */
+    public static function isCoverTarget(string $nodeId, string $bookId): bool
+    {
+        return $nodeId !== ''
+            && strlen($nodeId) <= 128
+            && $nodeId !== '.'
+            && $nodeId !== '..'
+            && !str_contains($nodeId, '/')
+            && !str_contains($nodeId, '\\')
+            && !str_contains($nodeId, "\0")
+            && strlen($bookId) <= 64
+            && self::isCoverBookId($bookId);
+    }
+
+    /**
+     * The id a clear catalog entry's cover file is named by, lowercase, or
+     * null when the entry carries none. Current clients key covers by the
+     * owner's book uuid, sent as `book_uuid`; catalogs from pre-uuid clients
+     * carried an integer `book_id`. Both generations coexist in
+     * cached_catalogs, and covers on disk are named by whichever id uploaded
+     * them.
+     *
+     * @param array<mixed> $entry
+     */
+    public static function coverBookIdOf(array $entry): ?string
+    {
+        $bookId = $entry['book_uuid'] ?? $entry['book_id'] ?? null;
+        if (is_int($bookId) && $bookId > 0) {
+            return (string) $bookId;
+        }
+        if (is_string($bookId) && self::isUuidBookId($bookId)) {
+            return strtolower($bookId);
+        }
+
+        return null;
     }
 
     /**

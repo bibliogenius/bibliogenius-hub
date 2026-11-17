@@ -7,6 +7,7 @@ namespace App\Controller\Api;
 use App\Entity\Follow;
 use App\Entity\RegistrationFailure;
 use App\Repository\BorrowRequestRepository;
+use App\Repository\CoverBlockRepository;
 use App\Repository\FollowRepository;
 use App\Repository\LibraryProfileRepository;
 use App\Service\DirectoryService;
@@ -60,6 +61,7 @@ class DirectoryController extends AbstractController
         private readonly EntityManagerInterface $entityManager,
         private readonly HubEventLogger $eventLogger,
         private readonly SidecarNotifier $sidecarNotifier,
+        private readonly CoverBlockRepository $coverBlocks,
         #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%covers_directory%')]
         private readonly string $coversDirectory,
     ) {}
@@ -497,12 +499,26 @@ class DirectoryController extends AbstractController
             return $this->error('Invalid image (JPEG required).', Response::HTTP_BAD_REQUEST);
         }
 
+        // A cover taken down at a rights holder's request is acknowledged as if
+        // stored: the app keeps re-sending covers it does not remember sending,
+        // and an error would show its owner a permanent "not synced" badge.
+        if ($this->coverBlocks->isBlocked($nodeId, $bookId)) {
+            return $this->json(['status' => 'ok'], Response::HTTP_CREATED);
+        }
+
         $dir = $this->coversDirectory . '/' . $nodeId;
         if (!is_dir($dir)) {
             mkdir($dir, 0755, true);
         }
 
-        file_put_contents($dir . '/' . $bookId . '.jpg', $body);
+        $path = $dir . '/' . $bookId . '.jpg';
+        file_put_contents($path, $body);
+
+        // A block that landed while this upload was in flight found no file
+        // to delete: check again now that the file exists.
+        if ($this->coverBlocks->isBlocked($nodeId, $bookId)) {
+            @unlink($path);
+        }
 
         return $this->json(['status' => 'ok'], Response::HTTP_CREATED);
     }
@@ -1043,9 +1059,7 @@ class DirectoryController extends AbstractController
     }
 
     /**
-     * Guard shared by the three cover routes. Both segments are joined onto the
-     * covers directory to name a file, so both have to be safe path components,
-     * and the book id has to be a shape clients actually key covers by.
+     * Guard shared by the three cover routes, see DirectoryService::isCoverTarget().
      *
      * `$bookId` was gated on `ctype_digit` alone, which was the whole contract
      * until clients switched to uuid primary keys: every uuid-keyed cover was
@@ -1054,25 +1068,7 @@ class DirectoryController extends AbstractController
      */
     private function isValidCoverTarget(string $nodeId, string $bookId): bool
     {
-        return $this->isValidNodeId($nodeId)
-            && $this->isSafePathComponent($nodeId)
-            && DirectoryService::isCoverBookId($bookId);
-    }
-
-    /**
-     * True when the value can be joined onto a directory without escaping it.
-     * The node id reaches the cover routes as a directory name, and route
-     * placeholders never match a slash, so this only has to refuse the relative
-     * segments and the separators a decoded value could still carry.
-     */
-    private function isSafePathComponent(string $value): bool
-    {
-        return $value !== ''
-            && $value !== '.'
-            && $value !== '..'
-            && !str_contains($value, '/')
-            && !str_contains($value, '\\')
-            && !str_contains($value, "\0");
+        return DirectoryService::isCoverTarget($nodeId, $bookId);
     }
 
     /**

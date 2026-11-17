@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Controller\Api;
 
 use App\Controller\Api\DirectoryController;
 use App\Entity\LibraryProfile;
+use App\Repository\CoverBlockRepository;
 use App\Repository\FollowRepository;
 use App\Repository\LibraryProfileRepository;
 use App\Service\DirectoryService;
@@ -63,8 +64,13 @@ final class DirectoryControllerCoverRouteTest extends TestCase
         }
     }
 
-    private function controller(): DirectoryController
+    private function controller(bool $blocked = false, ?CoverBlockRepository $coverBlocks = null): DirectoryController
     {
+        if ($coverBlocks === null) {
+            $coverBlocks = $this->createStub(CoverBlockRepository::class);
+            $coverBlocks->method('isBlocked')->willReturn($blocked);
+        }
+
         $profile = new LibraryProfile(self::NODE_ID, self::WRITE_TOKEN, 'Test library');
 
         $directoryService = $this->createStub(DirectoryService::class);
@@ -78,6 +84,7 @@ final class DirectoryControllerCoverRouteTest extends TestCase
             $this->createStub(EntityManagerInterface::class),
             $this->createStub(HubEventLogger::class),
             $this->createStub(SidecarNotifier::class),
+            $coverBlocks,
             $this->coversDirectory,
         );
         // AbstractController::json() falls back to new JsonResponse() when the
@@ -133,6 +140,77 @@ final class DirectoryControllerCoverRouteTest extends TestCase
         self::assertFileExists($this->coversDirectory . '/' . self::NODE_ID . '/42.jpg');
     }
 
+    /**
+     * A cover taken down at a rights holder's request is answered exactly as a
+     * stored one, so the owner's app records it as synced: an error would turn
+     * into a permanent "cover not synced" badge and a retry on every launch.
+     */
+    public function testUploadToABlockedCoverIsAcknowledgedButNotStored(): void
+    {
+        $controller = $this->controller(blocked: true);
+
+        $response = $controller->uploadCover(self::NODE_ID, self::UUID_BOOK_ID, $this->authenticatedUpload());
+
+        self::assertSame(Response::HTTP_CREATED, $response->getStatusCode());
+        self::assertSame(['status' => 'ok'], json_decode((string) $response->getContent(), true));
+        self::assertFileDoesNotExist(
+            $this->coversDirectory . '/' . self::NODE_ID . '/' . self::UUID_BOOK_ID . '.jpg',
+        );
+        self::assertSame(
+            Response::HTTP_NOT_FOUND,
+            $controller->getCover(self::NODE_ID, self::UUID_BOOK_ID)->getStatusCode(),
+        );
+    }
+
+    /**
+     * A block landing while an upload is in flight: the upload checked
+     * before the block existed, the block found no file to delete, then the
+     * upload wrote. The second check after writing must remove it.
+     */
+    public function testABlockLandingDuringTheUploadLeavesNoFile(): void
+    {
+        $coverBlocks = $this->createMock(CoverBlockRepository::class);
+        $coverBlocks->method('isBlocked')->willReturnOnConsecutiveCalls(false, true);
+
+        $response = $this->controller(coverBlocks: $coverBlocks)
+            ->uploadCover(self::NODE_ID, self::UUID_BOOK_ID, $this->authenticatedUpload());
+
+        self::assertSame(Response::HTTP_CREATED, $response->getStatusCode());
+        self::assertFileDoesNotExist(
+            $this->coversDirectory . '/' . self::NODE_ID . '/' . self::UUID_BOOK_ID . '.jpg',
+        );
+    }
+
+    public function testUploadStillRefusesAnotherLibrarysNodeId(): void
+    {
+        $otherNode = '0b6a3f4e-7d1c-4c2e-9a8b-2f5e6d7c8b9a';
+
+        $response = $this->controller()->uploadCover($otherNode, self::UUID_BOOK_ID, $this->authenticatedUpload());
+
+        self::assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
+        self::assertDirectoryDoesNotExist($this->coversDirectory . '/' . $otherNode);
+    }
+
+    public function testUploadStillRefusesACoverOver100Kb(): void
+    {
+        $body = self::JPEG . str_repeat('x', 102400);
+
+        $response = $this->controller()->uploadCover(self::NODE_ID, self::UUID_BOOK_ID, $this->authenticatedUpload($body));
+
+        self::assertSame(Response::HTTP_REQUEST_ENTITY_TOO_LARGE, $response->getStatusCode());
+    }
+
+    public function testUploadStillRequiresAJpeg(): void
+    {
+        $response = $this->controller()->uploadCover(
+            self::NODE_ID,
+            self::UUID_BOOK_ID,
+            $this->authenticatedUpload("\x89PNG\r\n"),
+        );
+
+        self::assertSame(Response::HTTP_BAD_REQUEST, $response->getStatusCode());
+    }
+
     public function testFetchAcceptsAUuidBookId(): void
     {
         $controller = $this->controller();
@@ -177,6 +255,7 @@ final class DirectoryControllerCoverRouteTest extends TestCase
         yield 'empty book id' => [self::NODE_ID, ''];
         yield 'traversal node id' => ['..', self::UUID_BOOK_ID];
         yield 'empty node id' => ['', self::UUID_BOOK_ID];
+        yield 'integer book id longer than the block key' => [self::NODE_ID, str_repeat('9', 65)];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('rejectedTargets')]

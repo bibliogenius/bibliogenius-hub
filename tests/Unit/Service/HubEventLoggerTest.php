@@ -55,6 +55,30 @@ final class HubEventLoggerTest extends TestCase
         $this->assertSame(['count' => 42], json_decode($insertArgs['context'], true));
     }
 
+    /**
+     * A cover takedown is audited by (node_id, book_id): without book_id the
+     * row cannot say which cover was removed or restored.
+     */
+    public function testBookIdSurvivesContextSanitizing(): void
+    {
+        $insertArgs = null;
+        $conn = $this->createMock(Connection::class);
+        $conn->expects($this->once())
+            ->method('insert')
+            ->with(
+                $this->equalTo('hub_events'),
+                $this->callback(function (array $data) use (&$insertArgs) {
+                    $insertArgs = $data;
+                    return true;
+                }),
+            );
+
+        (new HubEventLogger($conn, $this->createStub(LoggerInterface::class)))
+            ->audit('admin', 'cover_blocked', ['node_id' => 'n', 'book_id' => 'b']);
+
+        $this->assertSame(['node_id' => 'n', 'book_id' => 'b'], json_decode($insertArgs['context'], true));
+    }
+
     public function testAuditPersistsAtInfoLevelSoDashboardTilesStayClean(): void
     {
         $insertArgs = null;

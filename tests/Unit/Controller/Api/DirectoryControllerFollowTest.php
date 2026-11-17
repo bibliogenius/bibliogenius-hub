@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Controller\Api;
 use App\Controller\Api\DirectoryController;
 use App\Entity\Follow;
 use App\Entity\LibraryProfile;
+use App\Repository\CoverBlockRepository;
 use App\Repository\FollowRepository;
 use App\Repository\LibraryProfileRepository;
 use App\Service\DirectoryService;
@@ -54,6 +55,7 @@ final class DirectoryControllerFollowTest extends TestCase
             $this->createStub(EntityManagerInterface::class),
             $this->createStub(HubEventLogger::class),
             $this->createStub(SidecarNotifier::class),
+            $this->createStub(CoverBlockRepository::class),
             sys_get_temp_dir(),
         );
         $controller->setContainer(new Container());

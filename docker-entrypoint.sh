@@ -169,6 +169,10 @@ php /app/bin/console dbal:run-sql "CREATE INDEX IF NOT EXISTS idx_discovery_cach
 php /app/bin/console dbal:run-sql "ALTER TABLE cached_catalogs ADD COLUMN IF NOT EXISTS catalog_format VARCHAR(16) DEFAULT NULL" --env=$ENV --no-interaction || true
 php /app/bin/console dbal:run-sql "ALTER TABLE follows ADD COLUMN IF NOT EXISTS encrypted_catalog_key TEXT DEFAULT NULL" --env=$ENV --no-interaction || true
 
+# cover_blocks (Version20261117120000 - directory cover takedown list)
+# Written by hand through app:cover-block; outlives the library profile.
+php /app/bin/console dbal:run-sql "CREATE TABLE IF NOT EXISTS cover_blocks (node_id VARCHAR(128) NOT NULL, book_id VARCHAR(64) NOT NULL, reason TEXT DEFAULT NULL, created_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL DEFAULT NOW(), PRIMARY KEY (node_id, book_id))" --env=$ENV --no-interaction || echo "WARNING: cover_blocks creation failed"
+
 # Clear and warm up cache
 php /app/bin/console cache:clear --env=$ENV --no-debug || true
 php /app/bin/console cache:warmup --env=$ENV || true
