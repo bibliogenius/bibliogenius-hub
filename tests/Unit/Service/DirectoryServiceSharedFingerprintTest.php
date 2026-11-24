@@ -127,7 +127,7 @@ final class DirectoryServiceSharedFingerprintTest extends TestCase
                 'directory',
                 'registration shares a device fingerprint',
                 self::callback(function (array $context): bool {
-                    self::assertSame(['node_id' => 'node-new', 'count' => 1], $context);
+                    self::assertSame(['node_id' => 'node-new'], $context);
                     self::assertStringNotContainsString(self::FINGERPRINT, (string) json_encode($context));
 
                     return true;
@@ -136,6 +136,25 @@ final class DirectoryServiceSharedFingerprintTest extends TestCase
         // Not a warning: a reinstall is the ordinary cause, and warnings feed
         // the alert counters of the dashboard.
         $this->eventLogger->expects(self::never())->method('warning');
+
+        $this->register();
+    }
+
+    /**
+     * The row marks the moment a fingerprint becomes shared, once. Without
+     * that bound, replaying a known fingerprint on a route that takes no
+     * token would write a row per call and push real warnings out of the
+     * capped journal. The later registrations still show on the dashboard.
+     */
+    public function testAFingerprintAlreadySharedLeavesNoFurtherAuditRow(): void
+    {
+        $second = new LibraryProfile('node-second', 'write-tok', 'Second Library');
+        $second->setDeviceFingerprint(self::FINGERPRINT);
+        $this->profileRepository->method('findByDeviceFingerprint')
+            ->willReturn([$this->existingProfile(), $second]);
+
+        $this->eventLogger->expects(self::never())->method('audit');
+        $this->em->expects(self::never())->method('remove');
 
         $this->register();
     }

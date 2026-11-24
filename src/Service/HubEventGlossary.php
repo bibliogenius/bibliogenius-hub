@@ -43,7 +43,7 @@ final class HubEventGlossary
         'upsert failed' =>
             'Profile update failed: database issue. Check Context for detail.',
         'registration shares a device fingerprint' =>
-            'A new profile registered with the device fingerprint of an existing one (count = how many). Usually a reinstall that left the former profile behind; nothing is deleted. See the Shared Device Fingerprints table.',
+            'A new profile registered with the device fingerprint of an existing one. Usually a reinstall that left the former profile behind; nothing is deleted. Logged once, when the fingerprint becomes shared: later profiles on it only show in the Shared Device Fingerprints table.',
         'hijack_attempt' =>
             'A profile upsert tried to point relay_mailbox_id at a mailbox owned by another node (ADR-031). See the Hijack Attempts card and its drill-down.',
         'recovery failed (invalid code)' =>

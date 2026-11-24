@@ -347,7 +347,10 @@
         </div>
     </div>
 
-    <div class="stat-card {{ shared_fingerprints > 0 ? 'status-warn' : 'status-ok' }}">
+    {# A count to work through, not a state of the hub: former profiles
+       accumulate until the operator removes them, so this tile never turns
+       amber and has no entry in the status strip. #}
+    <div class="stat-card status-ok">
         <div class="stat-label">
             Shared Device Fingerprints
             <i class="tip" data-tip="Device fingerprints carried by two or more profiles. A reinstall or a regenerated library id registers a new node id from the same device and leaves the former profile behind. Registration never deletes it: a fingerprint is no proof of ownership. The total profile count includes these.">i</i>
@@ -355,7 +358,7 @@
         <div class="stat-value">{{ shared_fingerprints }}</div>
         <div class="stat-sub">
             {% if shared_fingerprints > 0 %}
-                <span class="sub-warn">same device on 2+ profiles, see below</span>
+                same device on 2+ profiles, see below
             {% else %}
                 one profile per device
             {% endif %}

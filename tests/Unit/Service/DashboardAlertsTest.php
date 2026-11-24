@@ -27,7 +27,6 @@ final class DashboardAlertsTest extends TestCase
             'catalog_coverage_gaps' => 0,
             'placeholder_leaks_24h' => 0,
             'duplicate_libraries' => 0,
-            'shared_fingerprints' => 0,
             'ghost_lookups_7d' => [],
             'discovery_quality' => ['share_percent' => 12, 'truncated' => false, 'failed' => 3, 'total' => 25],
             'discovery_drift_alert_threshold' => 50,
@@ -114,7 +113,7 @@ final class DashboardAlertsTest extends TestCase
             'recent_errors' => 1, 'recent_warnings' => 9, 'prune_stale' => true, 'last_prune_at' => null,
             'orphan_profile_refs' => 1, 'shared_mailbox_refs' => [[]], 'hijack_attempts_24h' => 1,
             'active_mailboxes' => 0, 'stale_messages' => 11, 'deposit_404s' => 1,
-            'catalog_coverage_gaps' => 1, 'placeholder_leaks_24h' => 1, 'duplicate_libraries' => 1, 'shared_fingerprints' => 1, 'ghost_lookups_7d' => [[]],
+            'catalog_coverage_gaps' => 1, 'placeholder_leaks_24h' => 1, 'duplicate_libraries' => 1, 'ghost_lookups_7d' => [[]],
             'discovery_quality' => ['share_percent' => 99, 'truncated' => true],
             'discovery_anchor_coverage' => ['collapsed' => true],
             'discovery_unavailable_24h' => ['share_percent' => 5],
@@ -123,7 +122,7 @@ final class DashboardAlertsTest extends TestCase
         ] + $this->quietStats();
 
         $alerts = DashboardAlerts::build($stats);
-        self::assertCount(22, $alerts['items']);
+        self::assertCount(21, $alerts['items']);
 
         foreach (array_unique(array_column($alerts['items'], 'anchor')) as $anchor) {
             self::assertStringContainsString(sprintf('id="%s"', $anchor), $template, "anchor #$anchor has no target in the template");

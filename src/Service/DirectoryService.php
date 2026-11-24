@@ -115,6 +115,8 @@ class DirectoryService
             // destroy the library behind a fingerprint. The match only leaves
             // a trace; the admin dashboard lists the shared fingerprints and
             // the operator decides. The answer is the same either way.
+            // One row only, when the fingerprint becomes shared: a caller
+            // replaying it must not be able to fill the capped journal.
             $fp = $data['device_fingerprint'] ?? null;
             if ($fp !== null && is_string($fp) && preg_match('/^[0-9a-f]{1,128}$/i', $fp)) {
                 $others = 0;
@@ -123,10 +125,9 @@ class DirectoryService
                         $others++;
                     }
                 }
-                if ($others > 0) {
+                if ($others === 1) {
                     $this->eventLogger->audit('directory', 'registration shares a device fingerprint', [
                         'node_id' => substr((string) $nodeId, 0, 12),
-                        'count' => $others,
                     ]);
                 }
             }
