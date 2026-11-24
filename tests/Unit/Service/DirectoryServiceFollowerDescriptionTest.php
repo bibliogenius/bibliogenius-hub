@@ -20,9 +20,9 @@ use PHPUnit\Framework\TestCase;
  * What an owner learns about each follower from the followers and pending
  * lists: the sealing key for the contact card and the catalog key, the name,
  * and the app version (ADR-072 D8: the owner encrypts its catalog only when
- * every reader runs a build that can decrypt it). All three are already
- * public on the follower's profile; the list only spares one profile lookup
- * per follower.
+ * every reader runs a build that can decrypt it). The key and the name are
+ * public on the follower's profile; the app version is not, and reaches only
+ * the libraries this follower chose to follow.
  */
 #[AllowMockObjectsWithoutExpectations]
 final class DirectoryServiceFollowerDescriptionTest extends TestCase

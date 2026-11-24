@@ -23,7 +23,7 @@ use PHPUnit\Framework\TestCase;
  *   - Omitting the key preserves the stored value (array_key_exists pattern)
  *   - Explicit null clears the value
  *   - Malformed values are rejected silently (prior value kept)
- *   - toPublicArray surfaces the field alongside device_model
+ *   - toOwnerArray surfaces the field; toPublicArray does not
  */
 // Shared EM/repository doubles: some tests set expectations (flush), others
 // use them as pure stubs. Opt out of PHPUnit 12.5's no-expectations notice.
@@ -145,24 +145,25 @@ final class DirectoryServiceAppVersionTest extends TestCase
         self::assertLessThanOrEqual(32, strlen($stored));
     }
 
-    public function testToPublicArrayIncludesAppVersion(): void
+    public function testOwnerArrayIncludesAppVersionAndPublicArrayDoesNot(): void
     {
         $profile = new LibraryProfile('node-abc', 'write-tok', 'Test Library');
         $profile->setAppVersion('0.9.0+422');
 
-        $public = $profile->toPublicArray();
+        $owner = $profile->toOwnerArray();
 
-        self::assertArrayHasKey('app_version', $public);
-        self::assertSame('0.9.0+422', $public['app_version']);
+        self::assertArrayHasKey('app_version', $owner);
+        self::assertSame('0.9.0+422', $owner['app_version']);
+        self::assertArrayNotHasKey('app_version', $profile->toPublicArray());
     }
 
-    public function testToPublicArrayReturnsNullWhenUnset(): void
+    public function testOwnerArrayReturnsNullWhenUnset(): void
     {
         $profile = new LibraryProfile('node-abc', 'write-tok', 'Test Library');
 
-        $public = $profile->toPublicArray();
+        $owner = $profile->toOwnerArray();
 
-        self::assertArrayHasKey('app_version', $public);
-        self::assertNull($public['app_version']);
+        self::assertArrayHasKey('app_version', $owner);
+        self::assertNull($owner['app_version']);
     }
 }

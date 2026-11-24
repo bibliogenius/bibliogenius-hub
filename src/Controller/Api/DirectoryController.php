@@ -136,7 +136,8 @@ class DirectoryController extends AbstractController
             return $this->error('upsertProfile failed', Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
-        $response = $result['profile']->toPublicArray();
+        // The caller just created this profile or proved it owns it.
+        $response = $result['profile']->toOwnerArray();
         if ($result['write_token'] !== null) {
             // Returned once only - the library must store it
             $response['write_token'] = $result['write_token'];
@@ -201,7 +202,8 @@ class DirectoryController extends AbstractController
             'name' => substr($result['profile']->getDisplayName(), 0, 50),
         ]);
 
-        $response = $result['profile']->toPublicArray();
+        // The recovery code proved ownership.
+        $response = $result['profile']->toOwnerArray();
         $response['write_token'] = $result['write_token'];
         $response['recovery_code'] = $result['recovery_code'];
 
@@ -628,21 +630,23 @@ class DirectoryController extends AbstractController
             return $this->error('Library not found.', Response::HTTP_NOT_FOUND);
         }
 
+        $token = $this->extractBearerToken($request);
+        $requester = $token !== null ? $this->directoryService->authenticate($token) : null;
+
         // Non-listed profiles require authentication (same pattern as catalog)
-        if (!$profile->isListed()) {
-            $token = $this->extractBearerToken($request);
-            $requester = $token !== null ? $this->directoryService->authenticate($token) : null;
-            if ($requester === null) {
-                return $this->error('Library not found.', Response::HTTP_NOT_FOUND);
-            }
+        if (!$profile->isListed() && $requester === null) {
+            return $this->error('Library not found.', Response::HTTP_NOT_FOUND);
         }
 
-        $data = $profile->toPublicArray();
+        // A library reading its own profile gets its device fields and
+        // counters back (the app reads its view count here). Anyone else,
+        // registered or not, gets the public fields only.
+        $data = $requester !== null && $requester->getNodeId() === $profile->getNodeId()
+            ? $profile->toOwnerArray()
+            : $profile->toPublicArray();
 
         // Relay credentials are only returned to authenticated requesters
         // to limit mailbox spam surface (OWASP A01).
-        $token = $this->extractBearerToken($request);
-        $requester = $token !== null ? $this->directoryService->authenticate($token) : null;
         if ($requester !== null) {
             $data['relay_url'] = $profile->getRelayUrl();
             $data['relay_mailbox_id'] = $profile->getRelayMailboxId();

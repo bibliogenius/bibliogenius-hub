@@ -445,7 +445,14 @@ class LibraryProfile
             && preg_match('/^[0-9a-f]{64}$/', $this->recoveryCodeHash) === 1;
     }
 
-    /** Public profile data. Relay credentials and recovery hash are intentionally excluded (OWASP A01). */
+    /**
+     * What any visitor may read: the directory listing and the profile route
+     * serve this without authentication. Keep it to what another library
+     * needs to find, follow and reach this one. Relay credentials and the
+     * recovery hash are excluded (OWASP A01), and so is everything that
+     * describes the device or its activity: see toOwnerArray(). The key list
+     * is pinned by LibraryProfilePublicFieldsTest.
+     */
     public function toPublicArray(): array
     {
         return [
@@ -463,15 +470,28 @@ class LibraryProfile
             // profile outside the directory listing is unlisted by
             // construction.
             'is_listed'         => $this->isListed,
-            'last_seen_at'      => $this->lastSeenAt?->format(\DateTimeInterface::ATOM),
-            'view_count'        => $this->viewCount,
-            'hijack_attempts_total' => $this->hijackAttemptsTotal,
             'x25519_public_key' => $this->x25519PublicKey,
             'website'           => $this->website,
-            'device_model'      => $this->deviceModel,
-            'device_fingerprint' => $this->deviceFingerprint,
-            'app_version'       => $this->appVersion,
             'avatar_config'     => $this->avatarConfig,
+        ];
+    }
+
+    /**
+     * The profile as the library itself reads it: the public fields plus
+     * what it sent about its device and what the hub counted for it. Only
+     * for answers to a caller that proved it owns this profile (registration,
+     * recovery, or its own write token on the profile route). The app reads
+     * its view count here.
+     */
+    public function toOwnerArray(): array
+    {
+        return $this->toPublicArray() + [
+            'last_seen_at'          => $this->lastSeenAt?->format(\DateTimeInterface::ATOM),
+            'view_count'            => $this->viewCount,
+            'hijack_attempts_total' => $this->hijackAttemptsTotal,
+            'device_model'          => $this->deviceModel,
+            'device_fingerprint'    => $this->deviceFingerprint,
+            'app_version'           => $this->appVersion,
         ];
     }
 }
