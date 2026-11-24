@@ -347,6 +347,21 @@
         </div>
     </div>
 
+    <div class="stat-card {{ shared_fingerprints > 0 ? 'status-warn' : 'status-ok' }}">
+        <div class="stat-label">
+            Shared Device Fingerprints
+            <i class="tip" data-tip="Device fingerprints carried by two or more profiles. A reinstall or a regenerated library id registers a new node id from the same device and leaves the former profile behind. Registration never deletes it: a fingerprint is no proof of ownership. The total profile count includes these.">i</i>
+        </div>
+        <div class="stat-value">{{ shared_fingerprints }}</div>
+        <div class="stat-sub">
+            {% if shared_fingerprints > 0 %}
+                <span class="sub-warn">same device on 2+ profiles, see below</span>
+            {% else %}
+                one profile per device
+            {% endif %}
+        </div>
+    </div>
+
     <div class="stat-card status-ok">
         <div class="stat-label">
             Encrypted Catalogs
@@ -442,6 +457,48 @@
             <td><code class="mono">{{ row.node_id|slice(0, 24) }}...</code></td>
             <td>{{ row.display_name }}</td>
             <td class="db-size-val"><strong>{{ row.book_count }}</strong></td>
+            <td><time datetime="{{ row.created_at|date('c', 'UTC') }}" data-utc>{{ row.created_at|date('Y-m-d', 'UTC') }}</time></td>
+            <td>{% if row.last_seen_at %}<time datetime="{{ row.last_seen_at|date('c', 'UTC') }}" data-utc>{{ row.last_seen_at|date('Y-m-d H:i:s', 'UTC') }} UTC</time>{% else %}never{% endif %}</td>
+            <td>{{ row.app_version ?: 'unknown' }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+
+{% if shared_fingerprint_rows|length > 0 %}
+<div class="section-title" style="margin-top: 24px;">Shared Device Fingerprints (several profiles, one device)</div>
+<p class="section-legend">
+    Rows are grouped by <code>device_fingerprint</code>, oldest profile first. The usual cause is a
+    reinstall: the app registers a new node id and the former profile stops reporting. Nothing is
+    deleted automatically, because a fingerprint can be replayed by anyone who once read it.
+    <strong>Action:</strong> when the older profile has gone silent and the newer one is alive, delete the
+    older one from Library Profiles (its search accepts the fingerprint). Leave both when both are alive,
+    and treat a burst of new profiles on the fingerprint of a live library as an attempt against it.
+</p>
+<table class="hub-table" style="max-width: 1120px;">
+    <thead>
+        <tr>
+            <th>Fingerprint</th>
+            <th>Node ID</th>
+            <th>Display name</th>
+            <th style="text-align:right">Books</th>
+            <th>Listed</th>
+            <th style="text-align:right">Followers</th>
+            <th>Created</th>
+            <th>Last seen</th>
+            <th>App version</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in shared_fingerprint_rows %}
+        <tr>
+            <td><code class="mono">{{ row.device_fingerprint|slice(0, 12) }}...</code></td>
+            <td><code class="mono">{{ row.node_id|slice(0, 24) }}...</code></td>
+            <td>{{ row.display_name }}</td>
+            <td class="db-size-val"><strong>{{ row.book_count }}</strong></td>
+            <td>{{ row.is_listed ? 'yes' : 'no' }}</td>
+            <td class="db-size-val">{{ row.follower_count }}</td>
             <td><time datetime="{{ row.created_at|date('c', 'UTC') }}" data-utc>{{ row.created_at|date('Y-m-d', 'UTC') }}</time></td>
             <td>{% if row.last_seen_at %}<time datetime="{{ row.last_seen_at|date('c', 'UTC') }}" data-utc>{{ row.last_seen_at|date('Y-m-d H:i:s', 'UTC') }} UTC</time>{% else %}never{% endif %}</td>
             <td>{{ row.app_version ?: 'unknown' }}</td>

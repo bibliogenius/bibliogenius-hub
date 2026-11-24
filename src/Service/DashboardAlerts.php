@@ -70,6 +70,8 @@ final class DashboardAlerts
             $plural($n('placeholder_leaks_24h'), 'placeholder node id reached the hub in the last 24h', 'placeholder node ids reached the hub in the last 24h'), 'directory-health');
         $add($n('duplicate_libraries') > 0, self::LEVEL_WARNING,
             $plural($n('duplicate_libraries'), 'catalog is published under several live node ids', 'catalogs are published under several live node ids'), 'directory-health');
+        $add($n('shared_fingerprints') > 0, self::LEVEL_WARNING,
+            $plural($n('shared_fingerprints'), 'device fingerprint is carried by several profiles', 'device fingerprints are carried by several profiles'), 'directory-health');
         $add($rows('ghost_lookups_7d') > 0, self::LEVEL_WARNING,
             $plural($rows('ghost_lookups_7d'), 'unknown node id looked up repeatedly this week', 'unknown node ids looked up repeatedly this week'), 'directory-health');
 

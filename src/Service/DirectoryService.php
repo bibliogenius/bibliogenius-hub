@@ -107,15 +107,27 @@ class DirectoryService
         $existing = $this->profileRepository->findByNodeId($nodeId);
 
         if ($existing === null) {
-            // Deduplicate by device_fingerprint: if another profile from the
-            // same physical device exists (different node_id after UUID
-            // regeneration or reinstall), remove it to prevent ghost profiles.
+            // Another profile may carry the same device_fingerprint: a
+            // reinstall or a regenerated library id leaves the former profile
+            // behind. It is never deleted from here. This path takes no token
+            // and a fingerprint is no secret (a stable hash, replayable by
+            // anyone who once read it), so deleting on a match let any caller
+            // destroy the library behind a fingerprint. The match only leaves
+            // a trace; the admin dashboard lists the shared fingerprints and
+            // the operator decides. The answer is the same either way.
             $fp = $data['device_fingerprint'] ?? null;
             if ($fp !== null && is_string($fp) && preg_match('/^[0-9a-f]{1,128}$/i', $fp)) {
-                foreach ($this->profileRepository->findByDeviceFingerprint(strtolower($fp)) as $old) {
-                    if ($old->getNodeId() !== $nodeId) {
-                        $this->deleteProfile($old);
+                $others = 0;
+                foreach ($this->profileRepository->findByDeviceFingerprint(strtolower($fp)) as $other) {
+                    if ($other->getNodeId() !== $nodeId) {
+                        $others++;
                     }
+                }
+                if ($others > 0) {
+                    $this->eventLogger->audit('directory', 'registration shares a device fingerprint', [
+                        'node_id' => substr((string) $nodeId, 0, 12),
+                        'count' => $others,
+                    ]);
                 }
             }
 
@@ -1180,10 +1192,21 @@ class DirectoryService
             ['nid' => $nodeId]
         );
 
-        // Delete relay mailbox and its messages if the profile had one
+        // Delete the relay mailbox and its messages if the profile had one,
+        // unless another profile references the same mailbox: a profile only
+        // declares a mailbox id, it does not prove it owns the mailbox, and
+        // the other profile may be the library still reading it (a former
+        // profile left behind by a new library id, or a profile that
+        // declared someone else's mailbox).
         $mailboxId = $profile->getRelayMailboxId();
         if ($mailboxId !== null) {
-            $this->relayMailboxRepository->deleteWithMessages($mailboxId);
+            $otherReferences = (int) $conn->fetchOne(
+                'SELECT COUNT(*) FROM library_profiles WHERE relay_mailbox_id = :mailbox AND node_id <> :nid',
+                ['mailbox' => $mailboxId, 'nid' => $nodeId]
+            );
+            if ($otherReferences === 0) {
+                $this->relayMailboxRepository->deleteWithMessages($mailboxId);
+            }
         }
 
         // Delete cover thumbnails from filesystem

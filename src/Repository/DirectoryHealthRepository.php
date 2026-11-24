@@ -251,10 +251,65 @@ class DirectoryHealthRepository
         );
     }
 
+    // -------------------------------------------------------------------
+    // Shared device fingerprints
+    // -------------------------------------------------------------------
+
     /**
-     * Instant of the most recent duplicate_library_detected alert, for the
-     * same 24h deduplication as the coverage alert.
+     * Number of device fingerprints carried by more than one profile.
+     *
+     * A reinstall or a regenerated library id registers a new node id from
+     * the same device and leaves the former profile behind. Registration no
+     * longer deletes it (a fingerprint is no proof of ownership), so these
+     * groups are what the operator reviews instead.
+     *
+     * No liveness guard, unlike the duplicate libraries: the profile worth
+     * finding here is precisely the one that stopped reporting.
      */
+    public function countSharedDeviceFingerprints(): int
+    {
+        return (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM (
+                 SELECT p.device_fingerprint
+                 FROM library_profiles p
+                 WHERE p.device_fingerprint IS NOT NULL
+                 GROUP BY p.device_fingerprint
+                 HAVING COUNT(*) >= 2
+             ) d',
+        );
+    }
+
+    /**
+     * Drill-down for {@see countSharedDeviceFingerprints}: one row per
+     * profile of every shared fingerprint, grouped by fingerprint and oldest
+     * profile first, with what tells the abandoned one from the live one
+     * (last contact, listing, followers).
+     *
+     * @return array<array<string, mixed>>
+     */
+    public function findSharedDeviceFingerprintProfiles(int $limit = 40): array
+    {
+        return $this->connection->fetchAllAssociative(
+            sprintf(
+                'SELECT p.device_fingerprint, p.node_id, p.display_name, p.book_count,
+                        p.is_listed, p.created_at, p.last_seen_at, p.app_version,
+                        (SELECT COUNT(*) FROM follows f
+                          WHERE f.followed_node_id = p.node_id) AS follower_count
+                 FROM library_profiles p
+                 WHERE p.device_fingerprint IN (
+                       SELECT p2.device_fingerprint
+                       FROM library_profiles p2
+                       WHERE p2.device_fingerprint IS NOT NULL
+                       GROUP BY p2.device_fingerprint
+                       HAVING COUNT(*) >= 2
+                   )
+                 ORDER BY p.device_fingerprint, p.created_at ASC, p.node_id
+                 LIMIT %d',
+                max(1, $limit),
+            ),
+        );
+    }
+
     /**
      * How many stored catalogs are ciphertexts (ADR-072), next to the total.
      * The rollout watches this share: public libraries stay in clear by
@@ -278,6 +333,10 @@ class DirectoryHealthRepository
         ];
     }
 
+    /**
+     * Instant of the most recent duplicate_library_detected alert, for the
+     * same 24h deduplication as the coverage alert.
+     */
     public function lastDuplicateLibraryAlertAt(): ?\DateTimeImmutable
     {
         return $this->lastMaintenanceAlertAt(self::DUPLICATE_ALERT_MESSAGE);

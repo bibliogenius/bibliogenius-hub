@@ -6,6 +6,8 @@ namespace App\Controller\Admin;
 
 use App\Entity\LibraryProfile;
 use App\Repository\LibraryProfileRepository;
+use App\Service\DirectoryService;
+use Doctrine\ORM\EntityManagerInterface;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Action;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Actions;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
@@ -22,6 +24,7 @@ class LibraryProfileCrudController extends AbstractCrudController
 {
     public function __construct(
         private readonly LibraryProfileRepository $profileRepository,
+        private readonly DirectoryService $directoryService,
     ) {}
 
     public static function getEntityFqcn(): string
@@ -62,6 +65,24 @@ class LibraryProfileCrudController extends AbstractCrudController
             ->add(Crud::PAGE_INDEX, $purgeStale)
             ->add(Crud::PAGE_INDEX, $exportBundle)
             ->add(Crud::PAGE_DETAIL, $exportBundle);
+    }
+
+    /**
+     * Deleting a profile from the back office (single or batch) goes through
+     * the path of the owner's own deletion request, so its follows, borrow
+     * requests, relay mailbox with its messages and cover files go with it.
+     * The stock removal only dropped the row and its cached catalog, and left
+     * the rest orphaned.
+     */
+    public function deleteEntity(EntityManagerInterface $entityManager, $entityInstance): void
+    {
+        if ($entityInstance instanceof LibraryProfile) {
+            $this->directoryService->deleteProfile($entityInstance);
+
+            return;
+        }
+
+        parent::deleteEntity($entityManager, $entityInstance);
     }
 
     public function purgeStale(AdminUrlGenerator $adminUrlGenerator): Response

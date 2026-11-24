@@ -340,6 +340,58 @@ final class DirectoryHealthRepositoryTest extends TestCase
     // Encrypted catalogs (ADR-072): the share the rollout watches
     // -------------------------------------------------------------------
 
+    // -------------------------------------------------------------------
+    // Shared device fingerprints
+    // -------------------------------------------------------------------
+
+    public function testCountSharedDeviceFingerprintsShape(): void
+    {
+        $capturedSql = null;
+
+        $conn = $this->createMock(Connection::class);
+        $conn->expects($this->once())
+            ->method('fetchOne')
+            ->willReturnCallback(function (string $sql) use (&$capturedSql) {
+                $capturedSql = $sql;
+                return '3';
+            });
+
+        $count = (new DirectoryHealthRepository($conn))->countSharedDeviceFingerprints();
+
+        $this->assertSame(3, $count);
+        // A profile without a fingerprint must never be grouped with the
+        // other profiles without one.
+        $this->assertStringContainsStringIgnoringCase('device_fingerprint IS NOT NULL', $capturedSql);
+        $this->assertStringContainsStringIgnoringCase('GROUP BY p.device_fingerprint', $capturedSql);
+        $this->assertStringContainsStringIgnoringCase('HAVING COUNT(*) >= 2', $capturedSql);
+        // No liveness window: the abandoned profile is the one to find.
+        $this->assertStringNotContainsStringIgnoringCase('last_seen_at', $capturedSql);
+    }
+
+    public function testFindSharedDeviceFingerprintProfilesShape(): void
+    {
+        $capturedSql = null;
+
+        $conn = $this->createMock(Connection::class);
+        $conn->expects($this->once())
+            ->method('fetchAllAssociative')
+            ->willReturnCallback(function (string $sql) use (&$capturedSql) {
+                $capturedSql = $sql;
+                return [];
+            });
+
+        (new DirectoryHealthRepository($conn))->findSharedDeviceFingerprintProfiles();
+
+        // What lets an admin tell the abandoned profile from the live one.
+        foreach (['device_fingerprint', 'node_id', 'display_name', 'book_count', 'is_listed', 'created_at', 'last_seen_at', 'app_version', 'follower_count'] as $column) {
+            $this->assertStringContainsStringIgnoringCase($column, $capturedSql);
+        }
+        $this->assertStringContainsStringIgnoringCase('device_fingerprint IS NOT NULL', $capturedSql);
+        $this->assertStringContainsStringIgnoringCase('HAVING COUNT(*) >= 2', $capturedSql);
+        $this->assertStringContainsStringIgnoringCase('ORDER BY p.device_fingerprint, p.created_at ASC', $capturedSql);
+        $this->assertStringContainsStringIgnoringCase('LIMIT 40', $capturedSql);
+    }
+
     public function testCountCatalogsByFormatShape(): void
     {
         $capturedSql = null;

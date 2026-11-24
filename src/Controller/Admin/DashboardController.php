@@ -147,6 +147,13 @@ class DashboardController extends AbstractDashboardController
             : [];
         $ghostLookups7d = $this->directoryHealth->findGhostLookups($now->modify('-7 days'));
 
+        // Device fingerprints carried by several profiles: registration no
+        // longer deletes the former profile, the operator reviews them here.
+        $sharedFingerprints = $this->directoryHealth->countSharedDeviceFingerprints();
+        $sharedFingerprintRows = $sharedFingerprints > 0
+            ? $this->directoryHealth->findSharedDeviceFingerprintProfiles()
+            : [];
+
         // Share of catalogs the hub stores as ciphertext (ADR-072): the number
         // the rollout watches, informational, no alert.
         $catalogsByFormat = $this->directoryHealth->countCatalogsByFormat();
@@ -334,6 +341,8 @@ class DashboardController extends AbstractDashboardController
             'catalog_coverage_alert_threshold' => $this->catalogCoverageAlertThreshold,
             'placeholder_leaks_24h' => $placeholderLeaks24h,
             'ghost_lookups_7d' => $ghostLookups7d,
+            'shared_fingerprints' => $sharedFingerprints,
+            'shared_fingerprint_rows' => $sharedFingerprintRows,
             'catalogs_total' => $catalogsByFormat['total'],
             'catalogs_encrypted' => $catalogsByFormat['encrypted'],
             'deposit_404s' => $deposit404s,

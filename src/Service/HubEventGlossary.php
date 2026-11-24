@@ -42,6 +42,8 @@ final class HubEventGlossary
             'Profile update rejected: peer tried to modify a profile it does not own.',
         'upsert failed' =>
             'Profile update failed: database issue. Check Context for detail.',
+        'registration shares a device fingerprint' =>
+            'A new profile registered with the device fingerprint of an existing one (count = how many). Usually a reinstall that left the former profile behind; nothing is deleted. See the Shared Device Fingerprints table.',
         'hijack_attempt' =>
             'A profile upsert tried to point relay_mailbox_id at a mailbox owned by another node (ADR-031). See the Hijack Attempts card and its drill-down.',
         'recovery failed (invalid code)' =>
