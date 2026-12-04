@@ -51,5 +51,31 @@ bibliogenius.org {
     @assetlinks path /.well-known/assetlinks.json
     header @assetlinks Content-Type application/json
 
+    # Access log, used only to see which sites send visitors (Referer header
+    # and `?ref=` links). No IP address is written, so entries cannot be tied
+    # to a person. Invite pages are skipped: their URL may carry a payload.
+    @invite path /invite* /en/invite* /de/invite* /es/invite*
+    log_skip @invite
+
+    log {
+        output file /var/log/caddy/bibliogenius.org.access.log {
+            roll_size 10MiB
+            roll_keep 5
+            roll_keep_for 2160h
+        }
+        format filter {
+            wrap json
+            fields {
+                request>remote_ip delete
+                request>remote_port delete
+                request>client_ip delete
+                request>headers>X-Forwarded-For delete
+                request>headers>Cookie delete
+                request>tls delete
+                resp_headers delete
+            }
+        }
+    }
+
     file_server
 }
