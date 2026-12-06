@@ -1,10 +1,11 @@
 FROM rust:1.87-slim AS builder
 
 WORKDIR /app
-COPY Cargo.toml Cargo.toml
+COPY Cargo.toml Cargo.lock ./
 COPY src/ src/
 
-RUN cargo build --release --bin ws-sidecar
+# --locked: build exactly the dependency versions committed in Cargo.lock.
+RUN cargo build --release --locked --bin ws-sidecar
 
 FROM debian:bookworm-slim
 
