@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Command;
 
+use App\Repository\BorrowRequestRepository;
 use App\Repository\Deposit404LogRepository;
 use App\Repository\DirectoryHealthRepository;
 use App\Repository\DiscoveryCacheRepository;
@@ -34,6 +35,10 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  *                           past a 7-day grace period, and its covers
  *   orphan_covers         - catalog-driven filesystem sweep (ADR-033)
  *   discovery_cache       - per-row expires_at + payload byte cap (ADR-060)
+ *   borrow_requests       - per-row expires_at (ADR-018); each row says who
+ *                           asked which book of whom, so it must not outlive
+ *                           its expiry on a hub too quiet to hit the 1-in-50
+ *                           cleanup on request creation
  */
 #[AsCommand(
     name: 'app:db:prune',
@@ -71,6 +76,7 @@ class PruneCommand extends Command
         private readonly LibraryProfileRepository $profileRepository,
         private readonly RelayMailboxRepository $relayMailboxRepository,
         private readonly DiscoveryCacheRepository $discoveryCacheRepository,
+        private readonly BorrowRequestRepository $borrowRequestRepository,
         private readonly DirectoryHealthRepository $directoryHealth,
         private readonly HubEventLogger $eventLogger,
         #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%env(int:default:catalog_coverage_alert_threshold_default:CATALOG_COVERAGE_ALERT_THRESHOLD)%')]
@@ -99,6 +105,7 @@ class PruneCommand extends Command
             'unshared_covers' => $this->pruneUnsharedCovers($io),
             'orphan_covers' => $this->pruneOrphanCovers($io),
             'discovery_cache' => $this->pruneDiscoveryCache($io),
+            'borrow_requests' => $this->pruneBorrowRequests($io),
         ];
         $total = array_sum($perTable);
 
@@ -377,6 +384,14 @@ class PruneCommand extends Command
      * are already ignored at serve time; this sweep only keeps the table
      * lean.
      */
+    private function pruneBorrowRequests(SymfonyStyle $io): int
+    {
+        $deleted = $this->borrowRequestRepository->pruneExpired();
+        $io->writeln(sprintf('  borrow_requests  (expires_at): <info>%d deleted</info>', $deleted));
+
+        return $deleted;
+    }
+
     private function pruneDiscoveryCache(SymfonyStyle $io): int
     {
         $deleted = $this->discoveryCacheRepository->pruneExpired(new \DateTimeImmutable());

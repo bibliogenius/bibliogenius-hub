@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Command;
 
 use App\Command\PruneCommand;
+use App\Repository\BorrowRequestRepository;
 use App\Repository\Deposit404LogRepository;
 use App\Repository\DirectoryHealthRepository;
 use App\Repository\DiscoveryCacheRepository;
@@ -101,6 +102,7 @@ final class PruneCommandTest extends TestCase
                 'unshared_covers' => 0,
                 'orphan_covers' => 2,
                 'discovery_cache' => 0,
+                'borrow_requests' => 0,
             ],
             $context['per_table'],
         );
@@ -477,6 +479,45 @@ final class PruneCommandTest extends TestCase
         $this->assertStringContainsString('discovery_cache', $tester->getDisplay());
     }
 
+    public function testBorrowRequestsStepPurgesExpiredRowsNightly(): void
+    {
+        // Borrow requests (ADR-018) carry who asked which book of whom. Their
+        // only other purge is a 1-in-50 draw on request creation, so on a
+        // quiet hub expired rows outlived their 30 days indefinitely.
+        [$conn, $inviteRepo, $deposit404Repo, $directoryService, $profileRepo] = $this->quietCollaborators();
+
+        $conn = $this->createMock(Connection::class);
+        $conn->method('executeStatement')->willReturn(0);
+        $conn->method('fetchOne')->willReturn(0);
+        $insertArgs = null;
+        $conn->method('insert')
+            ->with(
+                $this->equalTo('hub_events'),
+                $this->callback(function (array $data) use (&$insertArgs) {
+                    $insertArgs = $data;
+
+                    return true;
+                }),
+            );
+
+        $borrowRepo = $this->createMock(BorrowRequestRepository::class);
+        $borrowRepo->expects($this->once())
+            ->method('pruneExpired')
+            ->willReturn(4);
+
+        $tester = $this->buildCommandTester(
+            $conn, $inviteRepo, $deposit404Repo, $directoryService, $profileRepo,
+            borrowRequestRepo: $borrowRepo,
+        );
+        $tester->execute([]);
+        $tester->assertCommandIsSuccessful();
+
+        $this->assertNotNull($insertArgs);
+        $context = json_decode($insertArgs['context'], true);
+        $this->assertSame(4, $context['per_table']['borrow_requests']);
+        $this->assertStringContainsString('borrow_requests', $tester->getDisplay());
+    }
+
     public function testDiscoveryDriftAlertEmittedAboveThresholdViaWarning(): void
     {
         // ADR-060 section 3.5: source drift pages through warning() (visible
@@ -619,7 +660,12 @@ final class PruneCommandTest extends TestCase
         ?RelayMailboxRepository $relayMailboxRepo = null,
         ?DiscoveryCacheRepository $discoveryCacheRepo = null,
         int $discoveryDriftAlertThreshold = 50,
+        ?BorrowRequestRepository $borrowRequestRepo = null,
     ): CommandTester {
+        if ($borrowRequestRepo === null) {
+            $borrowRequestRepo = $this->createStub(BorrowRequestRepository::class);
+            $borrowRequestRepo->method('pruneExpired')->willReturn(0);
+        }
         if ($relayMailboxRepo === null) {
             $relayMailboxRepo = $this->createStub(RelayMailboxRepository::class);
             $relayMailboxRepo->method('clearDanglingProfileReferences')->willReturn(0);
@@ -641,6 +687,7 @@ final class PruneCommandTest extends TestCase
             $profileRepo,
             $relayMailboxRepo,
             $discoveryCacheRepo,
+            $borrowRequestRepo,
             // Stub health: 0 gaps, never alerted; below any threshold, so
             // legacy tests keep exercising the prune steps alert-free.
             $directoryHealth ?? $this->createStub(DirectoryHealthRepository::class),
