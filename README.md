@@ -6,21 +6,22 @@
 [![Symfony](https://img.shields.io/badge/symfony-7.0-black)](https://symfony.com)
 [![PHP](https://img.shields.io/badge/php-8.3-blue)](https://www.php.net)
 
-**Optional directory and zero-knowledge relay for the BiblioGenius network.**
+**Optional directory and end-to-end encrypted relay for the BiblioGenius network.**
 
-The Hub is the only **optional** piece of the ecosystem. You need it for two things, and nothing else:
+The Hub is the only **optional** piece of the ecosystem. Its two main roles:
 
 1. **Public directory**: an opt-in listing so libraries can be discovered (for example, by city) and connect to each other.
-2. **Zero-knowledge relay**: blind, store-and-forward encrypted mailboxes that let two devices stay in sync and reachable when they are **not** on the same Wi-Fi (cellular, different network, travel).
+2. **End-to-end encrypted relay**: store-and-forward mailboxes that let two devices stay in sync and reachable when they are **not** on the same Wi-Fi (cellular, different network, travel).
 
-It is **blind by design**: it stores and forwards opaque encrypted blobs and never sees your library data, your contacts, or your messages. When devices are on the same LAN they talk directly (mDNS) and the Hub is not involved at all.
+It also serves the encrypted account that syncs a user's devices, short invitation links, borrow requests sent through the directory, and the lookups behind reading suggestions.
+
+Relayed end-to-end encrypted messages and encrypted catalogs are opaque to it, except the initial connection request (library name, identifiers and public keys). Some data does reach it readable: a library's directory profile, the device model, app version and a hashed device identifier, who follows whom, a library's shared book list when the library is published without approval (or when a follower cannot decrypt it), the cover photos of shared books, borrow requests sent through the directory (both libraries, ISBN and title), the email address of an encrypted account and the account's device list (signed, not encrypted), the ISBNs, series or author names and languages sent for reading suggestions, and the IP address of every request. Who sees what, channel by channel, is described on [this page](https://bibliogenius.org/en/docs/privacy-data.html); how to ask for deletion is on the [data deletion page](https://bibliogenius.org/en/data-deletion.html). Devices on the same LAN can talk to each other directly (mDNS).
 
 ## 🚀 Features
 
 - **Library Directory**: Opt-in registration and discovery of public libraries.
-- **Encrypted Relay**: Store-and-forward mailboxes for E2EE messages between off-network peers. Ciphertext only.
+- **Encrypted Relay**: Store-and-forward mailboxes for E2EE messages between off-network peers.
 - **Real-time Delivery**: WebSocket push so relayed messages arrive without polling.
-- **Zero-Knowledge**: No access to plaintext library data; the Hub only ever handles encrypted blobs.
 
 ## 📋 Prerequisites
 
