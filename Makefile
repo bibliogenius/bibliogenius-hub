@@ -63,6 +63,7 @@ help:
 	@echo "  make vps-logs-dev     - Tail staging logs"
 	@echo "  make vps-status       - Show container status and resource usage"
 	@echo "  make vps-ssh          - SSH into VPS"
+	@echo "  make stats-backup     - Copy the website access-log CSV archive to this machine"
 	@echo ""
 
 # Login to Scaleway registry
@@ -413,6 +414,16 @@ vps-status:
 .PHONY: vps-ssh
 vps-ssh:
 	$(VPS_SSH)
+
+# Spare copy of the website access-log archive (/var/lib/bibliogenius-stats
+# on the VPS, see scripts/site-stats/). Past the log's 90-day retention these
+# files are the only record, so run this once a month. Override the folder
+# with STATS_BACKUP_DIR in Makefile.local.
+STATS_BACKUP_DIR ?= $(HOME)/bibliogenius-stats-backup
+
+.PHONY: stats-backup
+stats-backup:
+	bash scripts/site-stats/backup-to-local.sh "$(STATS_BACKUP_DIR)" $(VPS_SSH)
 
 # ---------------------------------------------------------------------------
 # Scaleway Serverless (legacy, keep for rollback during VPS migration)

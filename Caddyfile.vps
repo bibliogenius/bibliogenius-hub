@@ -57,6 +57,27 @@ bibliogenius.org {
     @invite path /invite* /en/invite* /de/invite* /es/invite*
     log_skip @invite
 
+    # Monthly CSV archive of this access log, written each night by
+    # scripts/site-stats/archive-access-log.sh (run by the `caddy` user).
+    # Lives outside the site root, so the website's `rsync --delete` deploy
+    # cannot remove it. Requests to /stats are not logged.
+    # One basic_auth account per person, one line each, in the host-only file
+    # /etc/caddy/stats-users (never in this repository):
+    #     <login> <hash printed by `caddy hash-password`>
+    # Caddy refuses to start while that file is missing; an empty file
+    # locks everyone out (401).
+    log_skip /stats*
+    redir /stats /stats/
+    handle_path /stats/* {
+        basic_auth {
+            import /etc/caddy/stats-users
+        }
+        root * /var/lib/bibliogenius-stats
+        file_server browse {
+            hide .*
+        }
+    }
+
     log {
         output file /var/log/caddy/bibliogenius.org.access.log {
             roll_size 10MiB

@@ -1,0 +1,95 @@
+Archive du journal d'accès de bibliogenius.org
+==============================================
+
+Ce dossier contient, mois par mois, les requêtes reçues par le site
+bibliogenius.org, une ligne par requête enregistrée. Il est rempli chaque
+nuit (vers 03:30 UTC) avec les requêtes de la veille.
+
+
+Fichiers
+--------
+
+AAAA-MM.csv.gz : un fichier par mois (par exemple 2027-01.csv.gz).
+  - CSV en UTF-8, séparateur virgule, guillemets et fins de ligne selon la
+    RFC 4180, une ligne d'en-tête, compressé en gzip.
+  - Le fichier du mois en cours grandit chaque nuit : il est fait de
+    plusieurs blocs gzip mis bout à bout, ce que gzip, 7-Zip, pandas, Power
+    Query, R ou n8n lisent comme un seul fichier.
+  - Adresse fixe : https://bibliogenius.org/stats/AAAA-MM.csv.gz, avec
+    l'identifiant et le mot de passe qui vous ont été attribués
+    (authentification HTTP de base).
+
+Lecture, par exemple :
+  Python : pandas.read_csv("2027-01.csv.gz", compression="gzip")
+  Shell  : gzip -dc 2027-01.csv.gz | head
+
+
+Colonnes
+--------
+
+horodatage        Date et heure UTC à la seconde, ISO 8601
+                  (2027-01-15T08:42:17Z).
+methode           Méthode HTTP : GET, HEAD, POST...
+chemin            Chemin demandé, sans la chaîne de requête (ce qui suit « ? »),
+                  les « / » répétés réduits à un seul.
+                  Les caractères spéciaux restent encodés comme dans la
+                  requête (%20, %C3%A9...).
+ref               Valeur du paramètre « ref » de l'adresse (?ref=reddit),
+                  réduite aux lettres, chiffres, « . », « _ », « ~ » et « - »
+                  (64 caractères au plus), vide s'il est absent ou vide. Certains sites coupent les
+                  liens au « = » : une visite arrive alors avec un ref vide.
+referent_domaine  Domaine seul du site d'où vient le visiteur (en-tête
+                  Referer), sans chemin ni paramètres. Vide : accès direct,
+                  ou navigateur qui n'envoie pas l'en-tête.
+                  bibliogenius.org : navigation d'une page du site à l'autre.
+                  adresse-ip : site d'origine appelé par son adresse IP
+                  (réseau local par exemple), adresse non conservée.
+statut            Code HTTP de la réponse (200, 304, 404...).
+navigateur        Famille : firefox, chrome, safari, edge, autre.
+                  Opera, Samsung Internet, Vivaldi, Yandex, UC Browser et les
+                  navigateurs intégrés aux applications sont comptés dans
+                  « autre ».
+appareil          mobile ou ordinateur. Les tablettes sont comptées en
+                  mobile, sauf les iPad récents, qui se présentent comme un Mac
+                  et sont comptés en ordinateur.
+robot             1 si la requête vient probablement d'un robot, sinon 0.
+                  Aucune ligne n'est retirée : filtrez sur cette colonne.
+
+
+Détection des robots
+--------------------
+
+robot vaut 1 quand l'en-tête User-Agent est vide, ou contient l'un de ces
+mots, sans tenir compte des majuscules :
+
+  bot, crawl, spider, slurp, preview, facebookexternalhit, headless,
+  lighthouse, curl, wget, python, go-http-client, java/, okhttp, libwww,
+  scrapy, httpclient, axios, node-fetch, feedfetcher, monitor, uptime,
+  pingdom
+
+La détection est volontairement simple : des robots qui se font passer pour
+un navigateur restent à 0.
+
+
+Limites
+-------
+
+- Ce sont des requêtes (pages vues, fichiers téléchargés), pas des
+  visiteurs uniques : rien ne permet de relier deux lignes à une même
+  personne.
+- Les données commencent le 04/12/2026, jour où le journal a été activé.
+  Décembre 2026 est donc un mois partiel.
+- Une ligne par requête enregistrée : images, feuilles de style et scripts
+  du site en font partie. Filtrez sur le chemin pour ne garder que les
+  pages.
+- Les pages d'invitation (/invite...) et ce dossier (/stats/) ne sont pas
+  enregistrés.
+- Le journal du serveur ne garde que 50 Mo, 90 jours au plus. Si l'archivage
+  nocturne s'arrête plus longtemps que cela, les jours manquants sont
+  perdus.
+
+Ce que ces fichiers ne contiennent jamais : adresse IP, en-tête User-Agent
+complet, adresse complète du site d'origine, paramètre de l'adresse autre que
+« ref ». Un User-Agent complet, croisé avec une heure à la seconde,
+permettrait de suivre une personne de page en page ; réduit à une famille de
+navigateur et à un type d'appareil, il ne le permet plus de façon fiable.

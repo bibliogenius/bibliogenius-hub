@@ -72,6 +72,10 @@ The ISBN search only lists libraries whose cover for that book is stored on the 
 
 Without the back office, inside the hub container: `php bin/console app:cover-block add|remove|list <nodeId> <bookId> [--reason=...]`.
 
+### Website access-log archive
+
+A nightly job on the VPS reduces the website's access log to monthly CSV files (no IP address, no full User-Agent), served behind basic auth at `https://bibliogenius.org/stats/`. Script, column description, install steps (in French) and `make stats-backup`, the monthly spare copy to this machine: [`scripts/site-stats/`](scripts/site-stats/). `Caddyfile.vps` imports the host-only accounts file `/etc/caddy/stats-users`: create it before reloading or restarting Caddy, including after `make vps-setup` (a missing file stops Caddy, hub included).
+
 ## 🔗 Related Repositories
 
 - [**bibliogenius**](https://codeberg.org/bibliogenius/bibliogenius): The library nodes that register with and relay through this Hub.
