@@ -212,16 +212,16 @@ Le fichier repère, lui, ne doit pas être servi (réponse 404) :
 curl -u IDENTIFIANT -s -o /dev/null -w '%{http_code}\n' https://bibliogenius.org/stats/.last-day
 ```
 
-Les pages du site doivent répondre comme avant (200 pour chacune) :
+Les pages du site doivent répondre comme avant (200 pour chacune ; `/downloads/` n'a pas de page d'index et répond 404, on teste donc un fichier de ce dossier) :
 
 ```bash
-for u in / /downloads/ /.well-known/assetlinks.json /.well-known/apple-app-site-association; do curl -s -o /dev/null -w "%{http_code} $u\n" "https://bibliogenius.org$u"; done
+for u in / /downloads/BiblioGenius-Linux-x64.AppImage.sha256 /.well-known/assetlinks.json /.well-known/apple-app-site-association; do curl -s -o /dev/null -w "%{http_code} $u\n" "https://bibliogenius.org$u"; done
 ```
 
-Sur le VPS, aucune requête vers `/stats` ne doit apparaître dans le journal (réponse 0) :
+Sur le VPS, aucune requête vers `/stats` ne doit apparaître dans le journal après le rechargement de l'étape 5 (les requêtes antérieures, faites avec l'ancienne configuration, y restent) : chaque ligne affichée doit être datée d'avant le rechargement.
 
 ```bash
-grep -c '"uri":"/stats' /var/log/caddy/bibliogenius.org.access.log
+grep '"uri":"/stats' /var/log/caddy/bibliogenius.org.access.log | jq -r '[(.ts | todate), .request.uri, .status] | @tsv'
 ```
 
 Le journal doit continuer d'écrire (la dernière ligne date de quelques instants) :
