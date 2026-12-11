@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Service;
 
+use App\Entity\BorrowRequest;
 use App\Entity\Follow;
 use App\Entity\LibraryProfile;
 use App\Entity\RelayMailbox;
@@ -43,6 +44,33 @@ final class LibraryIdentityExporterTest extends TestCase
     private const RECOVERY_HASH = 'rch-0123456789abcdef0123456789abcde';
     private const X25519_KEY = 'x25519-0123456789abcdef0123456789';
     private const ENCRYPTED_CONTACT = 'ec-0123456789abcdef0123456789abcdef';
+
+    /**
+     * ADR-076 D7: a sealed request keeps its row in the diagnosis export,
+     * marked sealed, with empty book fields and neither sealed copy.
+     */
+    public function testSealedBorrowRequestIsMarkedAndItsCopiesAreNotExported(): void
+    {
+        $lenderCopy = base64_encode(str_repeat("\x01", 300));
+        $requesterCopy = base64_encode(str_repeat("\x02", 300));
+        $sealed = BorrowRequest::sealed(self::NODE_ID, 'lender-node', $lenderCopy, $requesterCopy);
+        $clear = new BorrowRequest(self::NODE_ID, 'lender-node', '9782070360024', 'Clear Title');
+
+        $exporter = $this->buildExporter($this->makeProfile(), borrowRequests: [$sealed, $clear]);
+        $bundle = $exporter->export(self::NODE_ID);
+
+        $rows = $bundle['borrow_requests']['as_requester'];
+        self::assertCount(2, $rows);
+        self::assertTrue($rows[0]['sealed']);
+        self::assertSame('', $rows[0]['isbn']);
+        self::assertSame('', $rows[0]['book_title']);
+        self::assertFalse($rows[1]['sealed']);
+        self::assertSame('9782070360024', $rows[1]['isbn']);
+
+        $json = json_encode($bundle, JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString($lenderCopy, $json);
+        self::assertStringNotContainsString($requesterCopy, $json);
+    }
 
     public function testBundleNeverCarriesSecretValues(): void
     {
@@ -293,6 +321,7 @@ final class LibraryIdentityExporterTest extends TestCase
         array $follows = [],
         ?array $catalogRow = null,
         ?callable $onFetchAll = null,
+        array $borrowRequests = [],
     ): LibraryIdentityExporter {
         $profiles = $this->createStub(LibraryProfileRepository::class);
         $profiles->method('findByNodeId')->willReturn($profile);
@@ -301,7 +330,7 @@ final class LibraryIdentityExporterTest extends TestCase
         $followRepo->method('findAllInvolving')->willReturn($follows);
 
         $borrowRepo = $this->createStub(BorrowRequestRepository::class);
-        $borrowRepo->method('findAllInvolving')->willReturn([]);
+        $borrowRepo->method('findAllInvolving')->willReturn($borrowRequests);
 
         $mailboxRepo = $this->createStub(RelayMailboxRepository::class);
         $mailboxRepo->method('findByOwnerNodeId')->willReturn($mailbox);

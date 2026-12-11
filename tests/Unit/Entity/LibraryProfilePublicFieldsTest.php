@@ -29,6 +29,7 @@ final class LibraryProfilePublicFieldsTest extends TestCase
         'location_city_id',
         'requires_approval',
         'allow_borrowing',
+        'sealed_borrow',
         'is_listed',
         'x25519_public_key',
         'website',

@@ -19,6 +19,10 @@ class BorrowRequest
     public const STATUS_REJECTED  = 'rejected';
     public const STATUS_CANCELLED = 'cancelled';
 
+    /** The two readers of a request, each served its own sealed copy (ADR-076). */
+    public const ROLE_LENDER    = 'lender';
+    public const ROLE_REQUESTER = 'requester';
+
     /** Borrow requests expire after 30 days. */
     private const EXPIRY_DAYS = 30;
 
@@ -42,6 +46,18 @@ class BorrowRequest
     #[ORM\Column(type: 'string', length: 20)]
     private string $status;
 
+    /**
+     * ADR-076: the book, sealed for the lender's published X25519 key. Opaque
+     * to the hub, never decoded here. A row is sealed when this is not null;
+     * its isbn and book_title are then empty strings.
+     */
+    #[ORM\Column(type: 'text', nullable: true)]
+    private ?string $sealedForLender = null;
+
+    /** ADR-076: the same book, sealed for the requester's own key. */
+    #[ORM\Column(type: 'text', nullable: true)]
+    private ?string $sealedForRequester = null;
+
     #[ORM\Column]
     private \DateTimeImmutable $createdAt;
 
@@ -60,6 +76,23 @@ class BorrowRequest
         $this->status = self::STATUS_PENDING;
         $this->createdAt = new \DateTimeImmutable();
         $this->expiresAt = $this->createdAt->modify('+' . self::EXPIRY_DAYS . ' days');
+    }
+
+    /**
+     * A request whose book the hub cannot read (ADR-076 D1): two sealed
+     * copies, the clear fields left empty so older clients still parse it.
+     */
+    public static function sealed(
+        string $requesterNodeId,
+        string $lenderNodeId,
+        string $sealedForLender,
+        string $sealedForRequester,
+    ): self {
+        $request = new self($requesterNodeId, $lenderNodeId, '', '');
+        $request->sealedForLender = $sealedForLender;
+        $request->sealedForRequester = $sealedForRequester;
+
+        return $request;
     }
 
     public function getId(): ?int
@@ -85,6 +118,21 @@ class BorrowRequest
     public function getBookTitle(): string
     {
         return $this->bookTitle;
+    }
+
+    public function isSealed(): bool
+    {
+        return $this->sealedForLender !== null;
+    }
+
+    public function getSealedForLender(): ?string
+    {
+        return $this->sealedForLender;
+    }
+
+    public function getSealedForRequester(): ?string
+    {
+        return $this->sealedForRequester;
     }
 
     public function getStatus(): string
@@ -133,6 +181,23 @@ class BorrowRequest
         return $this->expiresAt;
     }
 
+    /**
+     * The request as one of its two parties reads it: the routing fields plus
+     * the copy sealed for that party under `sealed_payload` (null on a clear
+     * request). The other party's copy is never returned (ADR-076 D1).
+     */
+    public function toArrayFor(string $role): array
+    {
+        $payload = match ($role) {
+            self::ROLE_LENDER    => $this->sealedForLender,
+            self::ROLE_REQUESTER => $this->sealedForRequester,
+            default              => throw new \InvalidArgumentException('Unknown borrow request role.'),
+        };
+
+        return $this->toArray() + ['sealed_payload' => $payload];
+    }
+
+    /** The routing fields and the clear book fields, without any sealed copy. */
     public function toArray(): array
     {
         return [

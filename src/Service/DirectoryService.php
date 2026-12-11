@@ -8,6 +8,7 @@ use App\Entity\BorrowRequest;
 use App\Entity\CachedCatalog;
 use App\Entity\Follow;
 use App\Entity\LibraryProfile;
+use App\Exception\BorrowRequestLimitException;
 use App\Exception\MailboxOwnershipConflictException;
 use App\Repository\BorrowRequestRepository;
 use App\Repository\FollowRepository;
@@ -76,6 +77,13 @@ class DirectoryService
      */
     private const BASE64_PATTERN = '/^[A-Za-z0-9+\/]++={0,2}$/';
 
+    /**
+     * Upper bound on one sealed copy of a borrow request (ADR-076 D5). The
+     * padded plaintext tops out at 4096 bytes, under 5.6 KB once sealed and
+     * encoded; the reader refuses the same bound (D3).
+     */
+    public const MAX_SEALED_BORROW_LENGTH = 8192;
+
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly LibraryProfileRepository $profileRepository,
@@ -86,6 +94,7 @@ class DirectoryService
         #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%covers_directory%')]
         private readonly string $coversDirectory,
         private readonly bool $mailboxOwnershipEnforced = false,
+        private readonly int $borrowMaxPendingPerPair = 20,
     ) {}
 
     // -------------------------------------------------------------------------
@@ -213,13 +222,20 @@ class DirectoryService
         if (isset($data['is_listed'])) {
             $profile->setIsListed((bool) $data['is_listed']);
         }
+        $keyApplied = false;
         if (isset($data['x25519_public_key'])) {
             $key = $data['x25519_public_key'];
             // Validate hex-encoded 32-byte key (64 hex chars)
             if (is_string($key) && preg_match('/^[0-9a-f]{64}$/i', $key)) {
                 $profile->setX25519PublicKey(strtolower($key));
+                $keyApplied = true;
             }
         }
+        // Absent means false, unlike the flags above (ADR-076 D5): an older
+        // build never sends it, and must not keep receiving sealed requests
+        // after a device went back to it. It holds only next to a valid key
+        // sent in the same body, the key the sealed copies are made for.
+        $profile->setSealedBorrow($keyApplied && ($data['sealed_borrow'] ?? false) === true);
         if (array_key_exists('website', $data)) {
             $profile->setWebsite(
                 $data['website'] !== null
@@ -1327,9 +1343,23 @@ class DirectoryService
     // -------------------------------------------------------------------------
 
     /**
-     * Creates a borrow request from requester to lender.
+     * Whether a value can be stored as one sealed copy of a borrow request:
+     * standard base64, not empty, within MAX_SEALED_BORROW_LENGTH. The hub
+     * never decodes it.
+     */
+    public static function isValidSealedBorrowCopy(mixed $value): bool
+    {
+        return is_string($value)
+            && $value !== ''
+            && strlen($value) <= self::MAX_SEALED_BORROW_LENGTH
+            && preg_match(self::BASE64_PATTERN, $value) === 1;
+    }
+
+    /**
+     * Creates a clear borrow request from requester to lender.
      *
-     * Validates: lender exists, active follow relationship, no pending duplicate.
+     * Validates: lender exists, accepts borrowing, active follow, no pending
+     * duplicate, and the per-pair bound on pending requests.
      * Triggers probabilistic cleanup of expired requests (1 in 50 writes).
      */
     public function createBorrowRequest(
@@ -1338,23 +1368,10 @@ class DirectoryService
         string $isbn,
         string $bookTitle,
     ): BorrowRequest {
-        // Validate lender exists
-        $lender = $this->profileRepository->findByNodeId($lenderNodeId);
-        if ($lender === null) {
-            throw new \InvalidArgumentException('Lender library not found.');
-        }
+        $this->assertMayRequestFrom($requester, $lenderNodeId);
 
-        // Check if lender accepts borrow requests
-        if (!$lender->isAllowBorrowing()) {
-            throw new \LogicException('Borrowing is disabled for this library.');
-        }
-
-        // Validate active follow relationship
-        if (!$this->followRepository->isActiveFollower($requester->getNodeId(), $lenderNodeId)) {
-            throw new \LogicException('You must follow this library before requesting a loan.');
-        }
-
-        // Check for duplicate pending request
+        // Check for duplicate pending request. Clear requests only: the hub
+        // cannot compare the books of sealed ones (ADR-076 D4).
         $existing = $this->borrowRequestRepository->findPendingDuplicate(
             $requester->getNodeId(),
             $lenderNodeId,
@@ -1364,13 +1381,74 @@ class DirectoryService
             throw new \LogicException('A pending request already exists for this book.');
         }
 
-        $request = new BorrowRequest(
+        $this->assertPendingBoundNotReached($requester, $lenderNodeId);
+
+        return $this->storeBorrowRequest(new BorrowRequest(
             $requester->getNodeId(),
             $lenderNodeId,
             substr(trim($isbn), 0, 20),
             substr(trim(strip_tags($bookTitle)), 0, 500),
-        );
+        ));
+    }
 
+    /**
+     * Creates a sealed borrow request (ADR-076): the book travels as two
+     * copies the hub cannot open, stored as given. Same checks as a clear
+     * request except the duplicate one; the per-pair bound stands in for it.
+     */
+    public function createSealedBorrowRequest(
+        LibraryProfile $requester,
+        string $lenderNodeId,
+        string $sealedForLender,
+        string $sealedForRequester,
+    ): BorrowRequest {
+        if (!self::isValidSealedBorrowCopy($sealedForLender) || !self::isValidSealedBorrowCopy($sealedForRequester)) {
+            // The controller refuses these with a 400 first; this guards other callers.
+            throw new \UnexpectedValueException('Each sealed copy must be base64 of at most ' . self::MAX_SEALED_BORROW_LENGTH . ' characters.');
+        }
+
+        $this->assertMayRequestFrom($requester, $lenderNodeId);
+        $this->assertPendingBoundNotReached($requester, $lenderNodeId);
+
+        return $this->storeBorrowRequest(BorrowRequest::sealed(
+            $requester->getNodeId(),
+            $lenderNodeId,
+            $sealedForLender,
+            $sealedForRequester,
+        ));
+    }
+
+    /** The lender exists, accepts borrow requests, and the requester follows it. */
+    private function assertMayRequestFrom(LibraryProfile $requester, string $lenderNodeId): void
+    {
+        $lender = $this->profileRepository->findByNodeId($lenderNodeId);
+        if ($lender === null) {
+            throw new \InvalidArgumentException('Lender library not found.');
+        }
+
+        if (!$lender->isAllowBorrowing()) {
+            throw new \LogicException('Borrowing is disabled for this library.');
+        }
+
+        if (!$this->followRepository->isActiveFollower($requester->getNodeId(), $lenderNodeId)) {
+            throw new \LogicException('You must follow this library before requesting a loan.');
+        }
+    }
+
+    /**
+     * ADR-076 D4: a requester may hold at most borrowMaxPendingPerPair
+     * pending, unexpired requests toward one lender, sealed and clear alike.
+     */
+    private function assertPendingBoundNotReached(LibraryProfile $requester, string $lenderNodeId): void
+    {
+        $pending = $this->borrowRequestRepository->countPendingForPair($requester->getNodeId(), $lenderNodeId);
+        if ($pending >= $this->borrowMaxPendingPerPair) {
+            throw new BorrowRequestLimitException('Too many requests are waiting for an answer from this library.');
+        }
+    }
+
+    private function storeBorrowRequest(BorrowRequest $request): BorrowRequest
+    {
         $this->entityManager->persist($request);
         $this->entityManager->flush();
 
@@ -1392,7 +1470,7 @@ class DirectoryService
         $requests = $this->borrowRequestRepository->findPendingForLender($lender->getNodeId());
 
         return array_map(function (BorrowRequest $r) {
-            $data = $r->toArray();
+            $data = $r->toArrayFor(BorrowRequest::ROLE_LENDER);
             $requesterProfile = $this->profileRepository->findByNodeId($r->getRequesterNodeId());
             $data['requester_display_name'] = $requesterProfile?->getDisplayName();
             return $data;
@@ -1409,7 +1487,7 @@ class DirectoryService
         $requests = $this->borrowRequestRepository->findByRequester($requester->getNodeId());
 
         return array_map(function (BorrowRequest $r) {
-            $data = $r->toArray();
+            $data = $r->toArrayFor(BorrowRequest::ROLE_REQUESTER);
             $lenderProfile = $this->profileRepository->findByNodeId($r->getLenderNodeId());
             $data['lender_display_name'] = $lenderProfile?->getDisplayName();
             return $data;

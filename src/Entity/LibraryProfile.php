@@ -63,6 +63,15 @@ class LibraryProfile
     #[ORM\Column(type: 'boolean')]
     private bool $allowBorrowing = false;
 
+    /**
+     * ADR-076 D5: the library runs a build that opens sealed borrow requests.
+     * Unlike the other flags it is rewritten by every registration, absent
+     * meaning false, so a device back on an older build stops receiving
+     * sealed requests.
+     */
+    #[ORM\Column(type: 'boolean', options: ['default' => false])]
+    private bool $sealedBorrow = false;
+
     /** Whether this library appears in the public directory. */
     #[ORM\Column(type: 'boolean')]
     private bool $isListed = false;
@@ -230,6 +239,17 @@ class LibraryProfile
     public function setAcceptFrom(string $acceptFrom): static
     {
         $this->acceptFrom = $acceptFrom;
+        return $this;
+    }
+
+    public function isSealedBorrow(): bool
+    {
+        return $this->sealedBorrow;
+    }
+
+    public function setSealedBorrow(bool $sealedBorrow): static
+    {
+        $this->sealedBorrow = $sealedBorrow;
         return $this;
     }
 
@@ -464,6 +484,9 @@ class LibraryProfile
             'location_city_id'  => $this->locationCityId,
             'requires_approval' => $this->requiresApproval,
             'allow_borrowing'   => $this->allowBorrowing,
+            // One bit, not a version: a follower seals its borrow request
+            // only when the lender says it can open one (ADR-076 D5).
+            'sealed_borrow'     => $this->sealedBorrow,
             // Returned so a client that re-registers without the flag (relay
             // refresh, rename, silent registration after a purge) mirrors
             // the hub instead of a local default. Not a disclosure: a

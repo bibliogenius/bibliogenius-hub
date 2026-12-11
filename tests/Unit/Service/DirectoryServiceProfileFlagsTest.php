@@ -102,4 +102,97 @@ final class DirectoryServiceProfileFlagsTest extends TestCase
         $unlisted = new LibraryProfile('node-def', 'write-tok', 'Quiet Library');
         self::assertFalse($unlisted->toPublicArray()['is_listed']);
     }
+
+    /**
+     * ADR-076 D5: the capability to open sealed borrow requests follows the
+     * opposite rule. Every registration rewrites it, absent meaning false,
+     * so a device back on an older build stops receiving sealed requests.
+     */
+    public function testSealedBorrowIsStoredFromARegistrationAndShownPublicly(): void
+    {
+        $existing = $this->publishedProfile();
+        $this->profileRepository->method('findByNodeId')->willReturn($existing);
+
+        $this->service->upsertProfile([
+            'node_id'           => 'node-abc',
+            'display_name'      => 'Test Library',
+            'sealed_borrow'     => true,
+            'x25519_public_key' => str_repeat('ab', 32),
+        ], $existing);
+
+        self::assertTrue($existing->isSealedBorrow());
+        self::assertTrue($existing->toPublicArray()['sealed_borrow']);
+    }
+
+    public function testARegistrationWithoutSealedBorrowResetsIt(): void
+    {
+        $existing = $this->publishedProfile();
+        $existing->setSealedBorrow(true);
+        $this->profileRepository->method('findByNodeId')->willReturn($existing);
+
+        $this->service->upsertProfile([
+            'node_id'      => 'node-abc',
+            'display_name' => 'Test Library',
+        ], $existing);
+
+        self::assertFalse($existing->isSealedBorrow());
+        self::assertFalse($existing->toPublicArray()['sealed_borrow']);
+        // The other flags still keep their values when absent.
+        self::assertTrue($existing->isAllowBorrowing());
+    }
+
+    public function testOnlyALiteralTrueDeclaresTheCapability(): void
+    {
+        $existing = $this->publishedProfile();
+        $this->profileRepository->method('findByNodeId')->willReturn($existing);
+
+        foreach (['true', 1, 'yes', null] as $value) {
+            $existing->setSealedBorrow(true);
+            $this->service->upsertProfile([
+                'node_id'           => 'node-abc',
+                'display_name'      => 'Test Library',
+                'sealed_borrow'     => $value,
+                'x25519_public_key' => str_repeat('ab', 32),
+            ], $existing);
+            self::assertFalse($existing->isSealedBorrow(), var_export($value, true));
+        }
+    }
+
+    public function testANewProfileStartsWithoutTheCapabilityUnlessDeclared(): void
+    {
+        $this->profileRepository->method('findByNodeId')->willReturn(null);
+        $this->profileRepository->method('findByDeviceFingerprint')->willReturn([]);
+
+        $plain = $this->service->upsertProfile(['node_id' => 'node-new', 'display_name' => 'New'], null);
+        $declared = $this->service->upsertProfile(
+            ['node_id' => 'node-new2', 'display_name' => 'New', 'sealed_borrow' => true, 'x25519_public_key' => str_repeat('ab', 32)],
+            null,
+        );
+
+        self::assertFalse($plain['profile']->isSealedBorrow());
+        self::assertTrue($declared['profile']->isSealedBorrow());
+    }
+
+    /**
+     * The capability stands only next to a valid key sent in the same
+     * body: without one, the requester would seal for a key the lender may
+     * not hold any more.
+     */
+    public function testTheCapabilityNeedsAValidKeyInTheSameBody(): void
+    {
+        $existing = $this->publishedProfile();
+        $existing->setX25519PublicKey(str_repeat('cd', 32));
+        $this->profileRepository->method('findByNodeId')->willReturn($existing);
+
+        foreach ([null, 'not-hex', str_repeat('ab', 31)] as $key) {
+            $existing->setSealedBorrow(true);
+            $data = ['node_id' => 'node-abc', 'display_name' => 'Test Library', 'sealed_borrow' => true];
+            if ($key !== null) {
+                $data['x25519_public_key'] = $key;
+            }
+            $this->service->upsertProfile($data, $existing);
+            self::assertFalse($existing->isSealedBorrow(), var_export($key, true));
+            self::assertSame(str_repeat('cd', 32), $existing->getX25519PublicKey());
+        }
+    }
 }

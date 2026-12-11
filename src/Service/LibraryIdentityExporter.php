@@ -279,6 +279,9 @@ final class LibraryIdentityExporter
                 'id' => $request->getId(),
                 'isbn' => $request->getIsbn(),
                 'book_title' => $request->getBookTitle(),
+                // ADR-076 D7: a sealed row says so; its two copies are not
+                // exported, nobody but the two devices can open them.
+                'sealed' => $request->isSealed(),
                 'status' => $request->getStatus(),
                 'created_at' => $request->getCreatedAt()->format(\DATE_ATOM),
                 'resolved_at' => $request->getResolvedAt()?->format(\DATE_ATOM),

@@ -74,6 +74,28 @@ class BorrowRequestRepository extends ServiceEntityRepository
     }
 
     /**
+     * Pending, unexpired requests one requester holds toward one lender,
+     * sealed and clear alike: the hub's bound on stacked requests (ADR-076
+     * D4). A resolved, cancelled or expired request no longer counts.
+     */
+    public function countPendingForPair(string $requesterNodeId, string $lenderNodeId): int
+    {
+        return (int) $this->getEntityManager()
+            ->getConnection()
+            ->fetchOne(
+                'SELECT COUNT(*) FROM borrow_requests'
+                . ' WHERE requester_node_id = :requester AND lender_node_id = :lender'
+                . ' AND status = :status AND expires_at > :now',
+                [
+                    'requester' => $requesterNodeId,
+                    'lender'    => $lenderNodeId,
+                    'status'    => BorrowRequest::STATUS_PENDING,
+                    'now'       => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+                ]
+            );
+    }
+
+    /**
      * Every borrow request touching a node, as requester or as lender, whatever
      * the status. Diagnosis-only: the UI finders above filter to the pending
      * rows a user can still act on.

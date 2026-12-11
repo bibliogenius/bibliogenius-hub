@@ -22,6 +22,11 @@ parameters:
     # cache-writes share it replaced did.
     # Override via DISCOVERY_DRIFT_ALERT_THRESHOLD.
     discovery_drift_alert_threshold_default: '50'
+    # ADR-076 D4: pending, unexpired borrow requests one requester may hold
+    # toward one lender, sealed and clear alike. The hub cannot compare the
+    # books of sealed requests, so this bound is what stops one library from
+    # stacking requests toward another. Override via BORROW_MAX_PENDING_PER_PAIR.
+    borrow_max_pending_per_pair_default: '20'
 
 services:
     _defaults:
@@ -45,6 +50,7 @@ services:
     App\Service\DirectoryService:
         arguments:
             $mailboxOwnershipEnforced: '%env(bool:default:mailbox_ownership_enforced_default:MAILBOX_OWNERSHIP_ENFORCED)%'
+            $borrowMaxPendingPerPair: '%env(int:default:borrow_max_pending_per_pair_default:BORROW_MAX_PENDING_PER_PAIR)%'
 
     # Jira integration service
     App\Service\JiraService:

@@ -173,6 +173,13 @@ php /app/bin/console dbal:run-sql "ALTER TABLE follows ADD COLUMN IF NOT EXISTS 
 # Written by hand through app:cover-block; outlives the library profile.
 php /app/bin/console dbal:run-sql "CREATE TABLE IF NOT EXISTS cover_blocks (node_id VARCHAR(128) NOT NULL, book_id VARCHAR(64) NOT NULL, reason TEXT DEFAULT NULL, created_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL DEFAULT NOW(), PRIMARY KEY (node_id, book_id))" --env=$ENV --no-interaction || echo "WARNING: cover_blocks creation failed"
 
+# Sealed borrow requests (Version20261211120000 - ADR-076)
+# sealed_for_lender / sealed_for_requester: the book sealed for each party,
+# opaque to the hub. sealed_borrow: the profile can open them.
+php /app/bin/console dbal:run-sql "ALTER TABLE borrow_requests ADD COLUMN IF NOT EXISTS sealed_for_lender TEXT DEFAULT NULL" --env=$ENV --no-interaction || true
+php /app/bin/console dbal:run-sql "ALTER TABLE borrow_requests ADD COLUMN IF NOT EXISTS sealed_for_requester TEXT DEFAULT NULL" --env=$ENV --no-interaction || true
+php /app/bin/console dbal:run-sql "ALTER TABLE library_profiles ADD COLUMN IF NOT EXISTS sealed_borrow BOOLEAN NOT NULL DEFAULT false" --env=$ENV --no-interaction || true
+
 # Clear and warm up cache
 php /app/bin/console cache:clear --env=$ENV --no-debug || true
 php /app/bin/console cache:warmup --env=$ENV || true

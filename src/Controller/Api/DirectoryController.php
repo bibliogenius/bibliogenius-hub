@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Controller\Api;
 
+use App\Entity\BorrowRequest;
 use App\Entity\Follow;
 use App\Entity\RegistrationFailure;
+use App\Exception\BorrowRequestLimitException;
 use App\Repository\BorrowRequestRepository;
 use App\Repository\CoverBlockRepository;
 use App\Repository\FollowRepository;
@@ -891,33 +893,69 @@ class DirectoryController extends AbstractController
             return $this->error('lender_node_id is required (max 128 chars).', Response::HTTP_BAD_REQUEST);
         }
 
-        $isbn = $data['isbn'] ?? null;
-        if (!is_string($isbn) || $isbn === '' || strlen($isbn) > 20) {
-            return $this->error('isbn is required (max 20 chars).', Response::HTTP_BAD_REQUEST);
+        // ADR-076 D5: a body is clear (isbn, optional book_title) or sealed
+        // (both sealed copies), never a mix, so a faulty client cannot send
+        // the book both ways.
+        $hasSealed = array_key_exists('sealed_for_lender', $data) || array_key_exists('sealed_for_requester', $data);
+        $hasClear = array_key_exists('isbn', $data) || array_key_exists('book_title', $data);
+        if ($hasSealed && $hasClear) {
+            return $this->error('Send either isbn or the two sealed copies, not both.', Response::HTTP_BAD_REQUEST);
         }
 
-        $bookTitle = $data['book_title'] ?? '';
+        if ($hasSealed) {
+            $sealedForLender = $data['sealed_for_lender'] ?? null;
+            $sealedForRequester = $data['sealed_for_requester'] ?? null;
+            if (!DirectoryService::isValidSealedBorrowCopy($sealedForLender)
+                || !DirectoryService::isValidSealedBorrowCopy($sealedForRequester)) {
+                return $this->error(
+                    'sealed_for_lender and sealed_for_requester are both required, base64, max '
+                        . DirectoryService::MAX_SEALED_BORROW_LENGTH . ' chars.',
+                    Response::HTTP_BAD_REQUEST,
+                );
+            }
+        } else {
+            $isbn = $data['isbn'] ?? null;
+            if (!is_string($isbn) || $isbn === '' || strlen($isbn) > 20) {
+                return $this->error('isbn is required (max 20 chars).', Response::HTTP_BAD_REQUEST);
+            }
+            $bookTitle = $data['book_title'] ?? '';
+        }
 
         try {
-            $borrowRequest = $this->directoryService->createBorrowRequest(
-                $profile,
-                $lenderNodeId,
-                $isbn,
-                is_string($bookTitle) ? $bookTitle : '',
-            );
+            $borrowRequest = $hasSealed
+                ? $this->directoryService->createSealedBorrowRequest(
+                    $profile,
+                    $lenderNodeId,
+                    $sealedForLender,
+                    $sealedForRequester,
+                )
+                : $this->directoryService->createBorrowRequest(
+                    $profile,
+                    $lenderNodeId,
+                    $isbn,
+                    is_string($bookTitle) ? $bookTitle : '',
+                );
         } catch (\InvalidArgumentException $e) {
             return $this->error($e->getMessage(), Response::HTTP_NOT_FOUND);
+        } catch (BorrowRequestLimitException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_FORBIDDEN, BorrowRequestLimitException::CODE);
         } catch (\LogicException $e) {
             return $this->error($e->getMessage(), Response::HTTP_FORBIDDEN);
         } catch (\Throwable $e) {
-            return $this->error('createBorrowRequest failed: ' . $e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
+            // A fixed message: a database error can quote the values of a
+            // clear request, the ISBN and the title among them (ADR-076 D5).
+            $this->eventLogger->error('directory', 'borrow request creation failed', [
+                'exception' => $e::class,
+            ]);
+            return $this->error('Borrow request could not be created.', Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
         // Notify the lender of the incoming borrow request.
         $lenderProfile = $this->profileRepository->findByNodeId($lenderNodeId);
         $this->nudgeProfile($lenderProfile?->getRelayMailboxId());
 
-        return $this->json($borrowRequest->toArray(), Response::HTTP_CREATED);
+        // The requester's own copy, never the lender's (ADR-076 D1).
+        return $this->json($borrowRequest->toArrayFor(BorrowRequest::ROLE_REQUESTER), Response::HTTP_CREATED);
     }
 
     #[Route('/borrow/incoming', name: 'borrow_incoming', methods: ['GET'], priority: 2)]
@@ -981,7 +1019,8 @@ class DirectoryController extends AbstractController
         $requesterProfile = $this->profileRepository->findByNodeId($borrowRequest->getRequesterNodeId());
         $this->nudgeProfile($requesterProfile?->getRelayMailboxId());
 
-        return $this->json($borrowRequest->toArray());
+        // The lender's own copy, never the requester's (ADR-076 D1).
+        return $this->json($borrowRequest->toArrayFor(BorrowRequest::ROLE_LENDER));
     }
 
     #[Route('/borrow/{id}', name: 'borrow_cancel', methods: ['DELETE'], priority: 2)]
