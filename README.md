@@ -15,7 +15,7 @@ The Hub is the only **optional** piece of the ecosystem. Its two main roles:
 
 It also serves the encrypted account that syncs a user's devices, short invitation links, borrow requests sent through the directory, and the lookups behind reading suggestions.
 
-Relayed end-to-end encrypted messages and encrypted catalogs are opaque to it, except the initial connection request (library name, identifiers and public keys). Some data does reach it readable: a library's directory profile, the device model, app version and a hashed device identifier, who follows whom, a library's shared book list when the library is published without approval (or when a follower cannot decrypt it), the cover photos of shared books, borrow requests sent through the directory (both libraries, ISBN and title), the email address of an encrypted account and the account's device list (signed, not encrypted), the ISBNs, series or author names and languages sent for reading suggestions, and the IP address of every request. Who sees what, channel by channel, is described on [this page](https://bibliogenius.org/en/docs/privacy-data.html); how to ask for deletion is on the [data deletion page](https://bibliogenius.org/en/data-deletion.html). Devices on the same LAN can talk to each other directly (mDNS).
+Relayed end-to-end encrypted messages and encrypted catalogs are opaque to it, except the initial connection request (library name, identifiers and public keys). Some data does reach it readable: a library's directory profile, the device model, app version and a hashed device identifier, who follows whom, a library's shared book list when the library is published without approval (or when a follower cannot decrypt it), the cover photos of shared books when the library is published without approval or when one of its contacts cannot decrypt them (no released version of the app encrypts them yet, so today they all reach it readable), and for an encrypted cover photo still which book has one, its size and when it was sent, borrow requests sent through the directory (both libraries, ISBN and title), the email address of an encrypted account and the account's device list (signed, not encrypted), the ISBNs, series or author names and languages sent for reading suggestions, and the IP address of every request. Who sees what, channel by channel, is described on [this page](https://bibliogenius.org/en/docs/privacy-data.html); how to ask for deletion is on the [data deletion page](https://bibliogenius.org/en/data-deletion.html). Devices on the same LAN can talk to each other directly (mDNS).
 
 ## 🚀 Features
 
@@ -65,13 +65,15 @@ DATABASE_URL="postgresql://user:password@127.0.0.1:5432/bibliohub"
 When a rights holder asks for a cover to be removed from the directory:
 
 1. Back office, **Directory > Cover takedown**: paste the book's ISBN, or the image URL (`/api/directory/<nodeId>/covers/<bookId>`) if the request contains one.
-2. Check the thumbnail, enter who asked and when, then click **Remove from the directory**.
+2. Check the thumbnail, enter who asked and when, then click **Remove from the directory**. A cover the owner's app sent encrypted shows "Encrypted, not viewable" in place of the thumbnail: the hub does not display it, and it is removed on the two identifiers of its URL alone.
 
 The stored file is deleted and the cover is blocked: the owner's app keeps uploading it, and the hub acknowledges the upload without storing it, so the owner sees no error. The block covers the hub directory only, not the owner's device or the contacts they share with directly, and survives the library's removal from the directory. **Restore** in the "Removed covers" list lifts it; the cover comes back at the owner's next upload.
 
 The ISBN search only lists libraries whose cover for that book is stored on the hub, and cannot read encrypted catalogs: for those, the image URL is the only way in. Every removal and restore is recorded in Hub Events.
 
 Without the back office, inside the hub container: `php bin/console app:cover-block add|remove|list <nodeId> <bookId> [--reason=...]`.
+
+An uploaded cover is first written under `var/data/cover-uploads`, then moved over the stored file in `var/data/covers`, so both must sit on the same volume and be writable by the hub; otherwise the upload is refused with a 500 and recorded in Hub Events. `app:db:prune` deletes the leftovers of interrupted uploads once they are an hour old.
 
 ### Website access-log archive
 
