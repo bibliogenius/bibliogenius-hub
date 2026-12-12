@@ -11,6 +11,7 @@ use App\Repository\DiscoveryCacheRepository;
 use App\Repository\InviteTokenRepository;
 use App\Repository\LibraryProfileRepository;
 use App\Repository\RelayMailboxRepository;
+use App\Service\CoverStorage;
 use App\Service\DirectoryService;
 use App\Service\HubEventLogger;
 use Doctrine\DBAL\Connection;
@@ -34,6 +35,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  *                           every catalog nobody may read (unlisted, no follow)
  *                           past a 7-day grace period, and its covers
  *   orphan_covers         - catalog-driven filesystem sweep (ADR-033)
+ *   cover_upload_leftovers - temporary files of interrupted cover uploads,
+ *                           by age (ADR-077)
  *   discovery_cache       - per-row expires_at + payload byte cap (ADR-060)
  *   borrow_requests       - per-row expires_at (ADR-018); each row says who
  *                           asked which book of whom, so it must not outlive
@@ -79,6 +82,7 @@ class PruneCommand extends Command
         private readonly BorrowRequestRepository $borrowRequestRepository,
         private readonly DirectoryHealthRepository $directoryHealth,
         private readonly HubEventLogger $eventLogger,
+        private readonly CoverStorage $coverStorage,
         #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%env(int:default:catalog_coverage_alert_threshold_default:CATALOG_COVERAGE_ALERT_THRESHOLD)%')]
         private readonly int $catalogCoverageAlertThreshold = 40,
         #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%env(int:default:discovery_drift_alert_threshold_default:DISCOVERY_DRIFT_ALERT_THRESHOLD)%')]
@@ -104,6 +108,7 @@ class PruneCommand extends Command
             // After the catalog purge: it keeps every node with a catalog row.
             'unshared_covers' => $this->pruneUnsharedCovers($io),
             'orphan_covers' => $this->pruneOrphanCovers($io),
+            'cover_upload_leftovers' => $this->pruneCoverUploadLeftovers($io),
             'discovery_cache' => $this->pruneDiscoveryCache($io),
             'borrow_requests' => $this->pruneBorrowRequests($io),
         ];
@@ -374,6 +379,29 @@ class PruneCommand extends Command
             $deleted = 0;
         }
         $io->writeln(sprintf('  unshared_covers  (directories, same rule): <info>%d deleted</info>', $deleted));
+
+        return $deleted;
+    }
+
+    /**
+     * Sweeps the staging directory of the cover uploads (ADR-077): a cover is
+     * written there before being renamed into place, and an interrupted
+     * upload leaves its temporary file behind, in a directory no other
+     * cleaner lists. Best-effort like the other filesystem sweeps.
+     */
+    private function pruneCoverUploadLeftovers(SymfonyStyle $io): int
+    {
+        try {
+            $deleted = $this->coverStorage->sweepStaging(new \DateTimeImmutable());
+        } catch (\Throwable $e) {
+            $io->warning(sprintf('Cover upload leftover sweep failed: %s', $e->getMessage()));
+            $deleted = 0;
+        }
+        $io->writeln(sprintf(
+            '  cover_upload_leftovers (older than %d min): <info>%d deleted</info>',
+            intdiv(CoverStorage::STAGING_MAX_AGE_SECONDS, 60),
+            $deleted,
+        ));
 
         return $deleted;
     }

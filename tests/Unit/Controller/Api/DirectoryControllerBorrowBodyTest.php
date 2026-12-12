@@ -11,6 +11,7 @@ use App\Exception\BorrowRequestLimitException;
 use App\Repository\CoverBlockRepository;
 use App\Repository\FollowRepository;
 use App\Repository\LibraryProfileRepository;
+use App\Service\CoverStorage;
 use App\Service\DirectoryService;
 use App\Service\HubEventLogger;
 use App\Service\SidecarNotifier;
@@ -60,6 +61,7 @@ final class DirectoryControllerBorrowBodyTest extends TestCase
             $this->createStub(SidecarNotifier::class),
             $this->createStub(CoverBlockRepository::class),
             sys_get_temp_dir(),
+            $this->createStub(CoverStorage::class),
         );
         $controller->setContainer(new Container());
 

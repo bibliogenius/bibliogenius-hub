@@ -12,6 +12,7 @@ use App\Repository\BorrowRequestRepository;
 use App\Repository\CoverBlockRepository;
 use App\Repository\FollowRepository;
 use App\Repository\LibraryProfileRepository;
+use App\Service\CoverStorage;
 use App\Service\DirectoryService;
 use App\Service\SidecarNotifier;
 use Doctrine\DBAL\Connection;
@@ -19,7 +20,6 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use App\Service\HubEventLogger;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -66,6 +66,7 @@ class DirectoryController extends AbstractController
         private readonly CoverBlockRepository $coverBlocks,
         #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%covers_directory%')]
         private readonly string $coversDirectory,
+        private readonly CoverStorage $coverStorage,
     ) {}
 
     // -------------------------------------------------------------------------
@@ -499,8 +500,12 @@ class DirectoryController extends AbstractController
             return $this->error('Cover too large (max 100 KB).', Response::HTTP_REQUEST_ENTITY_TOO_LARGE);
         }
 
-        if (strlen($body) < 3 || $body[0] !== "\xFF" || $body[1] !== "\xD8" || $body[2] !== "\xFF") {
-            return $this->error('Invalid image (JPEG required).', Response::HTTP_BAD_REQUEST);
+        // Two formats, told apart on the first bytes and stored at the same
+        // path (ADR-077): a clear JPEG, or a cover encrypted for the readers
+        // of the catalog, which the hub stores without decoding. The cap is
+        // the same for both.
+        if (!CoverStorage::isJpeg($body) && !CoverStorage::isEncrypted($body)) {
+            return $this->error('Invalid cover (JPEG or encrypted cover required).', Response::HTTP_BAD_REQUEST);
         }
 
         // A cover taken down at a rights holder's request is acknowledged as if
@@ -510,25 +515,29 @@ class DirectoryController extends AbstractController
             return $this->json(['status' => 'ok'], Response::HTTP_CREATED);
         }
 
-        $dir = $this->coversDirectory . '/' . $nodeId;
-        if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
-        }
+        // Replaced atomically, so a reader never fetches half a file. A
+        // cover that could not be put in place is not acknowledged: the app
+        // records the upload as failed and sends it again.
+        if (!$this->coverStorage->replace($nodeId, $bookId, $body)) {
+            $this->eventLogger->error('directory', 'cover store failed', [
+                'node_id' => substr($nodeId, 0, 12),
+                'size' => strlen($body),
+            ]);
 
-        $path = $dir . '/' . $bookId . '.jpg';
-        file_put_contents($path, $body);
+            return $this->error('Cover could not be stored.', Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
 
         // A block that landed while this upload was in flight found no file
         // to delete: check again now that the file exists.
         if ($this->coverBlocks->isBlocked($nodeId, $bookId)) {
-            @unlink($path);
+            @unlink($this->coversDirectory . '/' . $nodeId . '/' . $bookId . '.jpg');
         }
 
         return $this->json(['status' => 'ok'], Response::HTTP_CREATED);
     }
 
     #[Route('/{nodeId}/covers/{bookId}', name: 'cover_get', methods: ['GET'], priority: 2)]
-    public function getCover(string $nodeId, string $bookId): BinaryFileResponse|JsonResponse
+    public function getCover(string $nodeId, string $bookId): Response
     {
         if (!$this->isValidCoverTarget($nodeId, $bookId)) {
             return $this->error('Invalid parameters.', Response::HTTP_BAD_REQUEST);
@@ -536,14 +545,36 @@ class DirectoryController extends AbstractController
 
         $path = $this->coversDirectory . '/' . $nodeId . '/' . $bookId . '.jpg';
 
-        if (!is_file($path)) {
+        // Read once: the type, the length and the body of the answer then
+        // describe the same bytes, even when the owner replaces the cover or
+        // a takedown removes it while this request runs. A cover weighs at
+        // most 100 KB.
+        $cover = CoverStorage::read($path);
+        if ($cover === null) {
             return $this->error('Cover not found.', Response::HTTP_NOT_FOUND);
         }
 
-        $response = new BinaryFileResponse($path);
+        $response = new Response($cover['bytes']);
+        $response->headers->set('Content-Length', (string) strlen($cover['bytes']));
+        $response->setLastModified(new \DateTimeImmutable('@' . $cover['modified_at']));
+
+        // An encrypted cover (ADR-077) is served as the opaque bytes it is,
+        // never sniffed as an image. Its address does not change when its
+        // key does, so a cache in front of the hub must revalidate it.
+        if (CoverStorage::isEncrypted($cover['bytes'])) {
+            $response->headers->set('Content-Type', 'application/octet-stream');
+            $response->headers->set('X-Content-Type-Options', 'nosniff');
+            $response->headers->set('Cache-Control', 'no-cache');
+
+            return $response;
+        }
+
         $response->headers->set('Content-Type', 'image/jpeg');
         $response->headers->set('Cache-Control', 'public, max-age=86400');
-        $response->setContentDisposition(ResponseHeaderBag::DISPOSITION_INLINE, $bookId . '.jpg');
+        $response->headers->set(
+            'Content-Disposition',
+            $response->headers->makeDisposition(ResponseHeaderBag::DISPOSITION_INLINE, $bookId . '.jpg'),
+        );
 
         return $response;
     }

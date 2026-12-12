@@ -12,6 +12,7 @@ use App\Repository\DiscoveryCacheRepository;
 use App\Repository\InviteTokenRepository;
 use App\Repository\LibraryProfileRepository;
 use App\Repository\RelayMailboxRepository;
+use App\Service\CoverStorage;
 use App\Service\DirectoryService;
 use App\Service\HubEventLogger;
 use Doctrine\DBAL\Connection;
@@ -101,11 +102,68 @@ final class PruneCommandTest extends TestCase
                 'unshared_catalogs' => 3,
                 'unshared_covers' => 0,
                 'orphan_covers' => 2,
+                'cover_upload_leftovers' => 0,
                 'discovery_cache' => 0,
                 'borrow_requests' => 0,
             ],
             $context['per_table'],
         );
+    }
+
+    /**
+     * A crashed cover upload leaves its temporary file in the staging
+     * directory, which no other cleaner lists (ADR-077): the nightly prune
+     * sweeps it by age and reports the count.
+     */
+    public function testCoverUploadLeftoversAreSweptNightlyAndReported(): void
+    {
+        [$conn, $inviteRepo, $deposit404Repo, $directoryService, $profileRepo] = $this->quietCollaborators();
+        $coverStorage = $this->createMock(CoverStorage::class);
+        $coverStorage->expects($this->once())->method('sweepStaging')->willReturn(4);
+
+        $insertArgs = null;
+        $conn->method('insert')->willReturnCallback(function (string $table, array $data) use (&$insertArgs): int {
+            $insertArgs = $data;
+
+            return 1;
+        });
+
+        $tester = $this->buildCommandTester(
+            $conn,
+            $inviteRepo,
+            $deposit404Repo,
+            $directoryService,
+            $profileRepo,
+            coverStorage: $coverStorage,
+        );
+        $tester->execute([]);
+        $tester->assertCommandIsSuccessful();
+
+        $this->assertMatchesRegularExpression('/cover_upload_leftovers.*4 deleted/', $tester->getDisplay());
+        $this->assertIsArray($insertArgs);
+        $context = json_decode($insertArgs['context'], true);
+        $this->assertSame(4, $context['per_table']['cover_upload_leftovers']);
+        $this->assertSame(4, $context['total_deleted']);
+    }
+
+    public function testCoverUploadLeftoverSweepFailureDoesNotBreakCommand(): void
+    {
+        [$conn, $inviteRepo, $deposit404Repo, $directoryService, $profileRepo] = $this->quietCollaborators();
+        $coverStorage = $this->createStub(CoverStorage::class);
+        $coverStorage->method('sweepStaging')->willThrowException(new \RuntimeException('disk gone'));
+
+        $tester = $this->buildCommandTester(
+            $conn,
+            $inviteRepo,
+            $deposit404Repo,
+            $directoryService,
+            $profileRepo,
+            coverStorage: $coverStorage,
+        );
+        $tester->execute([]);
+
+        $tester->assertCommandIsSuccessful();
+        $this->assertMatchesRegularExpression('/cover_upload_leftovers.*0 deleted/', $tester->getDisplay());
     }
 
     public function testInsertFailureDoesNotBreakCommand(): void
@@ -661,7 +719,12 @@ final class PruneCommandTest extends TestCase
         ?DiscoveryCacheRepository $discoveryCacheRepo = null,
         int $discoveryDriftAlertThreshold = 50,
         ?BorrowRequestRepository $borrowRequestRepo = null,
+        ?CoverStorage $coverStorage = null,
     ): CommandTester {
+        if ($coverStorage === null) {
+            $coverStorage = $this->createStub(CoverStorage::class);
+            $coverStorage->method('sweepStaging')->willReturn(0);
+        }
         if ($borrowRequestRepo === null) {
             $borrowRequestRepo = $this->createStub(BorrowRequestRepository::class);
             $borrowRequestRepo->method('pruneExpired')->willReturn(0);
@@ -692,6 +755,7 @@ final class PruneCommandTest extends TestCase
             // legacy tests keep exercising the prune steps alert-free.
             $directoryHealth ?? $this->createStub(DirectoryHealthRepository::class),
             $eventLogger ?? $this->createStub(HubEventLogger::class),
+            $coverStorage,
             $catalogCoverageAlertThreshold,
             $discoveryDriftAlertThreshold,
         );

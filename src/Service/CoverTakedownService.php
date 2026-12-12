@@ -35,7 +35,7 @@ class CoverTakedownService
     /**
      * @return array{
      *     kind: 'url'|'isbn'|'invalid',
-     *     matches: list<array{node_id: string, book_id: string, library: ?string, title: ?string, stored: bool, blocked: bool}>
+     *     matches: list<array{node_id: string, book_id: string, library: ?string, title: ?string, stored: bool, encrypted: bool, blocked: bool}>
      * }
      */
     public function search(string $query): array
@@ -135,7 +135,7 @@ class CoverTakedownService
     }
 
     /**
-     * @return array{kind: 'url'|'invalid', matches: list<array{node_id: string, book_id: string, library: ?string, title: ?string, stored: bool, blocked: bool}>}
+     * @return array{kind: 'url'|'invalid', matches: list<array{node_id: string, book_id: string, library: ?string, title: ?string, stored: bool, encrypted: bool, blocked: bool}>}
      */
     private function searchCoverUrl(string $query): array
     {
@@ -154,12 +154,15 @@ class CoverTakedownService
             [$nodeId],
         );
 
+        $stored = $this->storedCoverPaths($nodeId, $bookId);
+
         return ['kind' => 'url', 'matches' => [[
             'node_id' => $nodeId,
             'book_id' => $bookId,
             'library' => is_string($library) ? $library : null,
             'title' => null,
-            'stored' => $this->storedCoverPaths($nodeId, $bookId) !== [],
+            'stored' => $stored !== [],
+            'encrypted' => self::anyEncrypted($stored),
             'blocked' => $this->coverBlocks->isBlocked($nodeId, $bookId),
         ]]];
     }
@@ -170,7 +173,7 @@ class CoverTakedownService
      * The driver still buffers the whole result set, which is acceptable for
      * a rare admin lookup at the directory's current size.
      *
-     * @return list<array{node_id: string, book_id: string, library: ?string, title: ?string, stored: bool, blocked: bool}>
+     * @return list<array{node_id: string, book_id: string, library: ?string, title: ?string, stored: bool, encrypted: bool, blocked: bool}>
      */
     private function searchIsbn(string $isbn13): array
     {
@@ -200,7 +203,8 @@ class CoverTakedownService
                 if ($bookId === null || !DirectoryService::isCoverTarget($nodeId, $bookId)) {
                     continue;
                 }
-                if ($this->storedCoverPaths($nodeId, $bookId) === []) {
+                $stored = $this->storedCoverPaths($nodeId, $bookId);
+                if ($stored === []) {
                     continue;
                 }
 
@@ -210,6 +214,7 @@ class CoverTakedownService
                     'library' => isset($row['display_name']) ? (string) $row['display_name'] : null,
                     'title' => is_string($entry['title'] ?? null) ? $entry['title'] : null,
                     'stored' => true,
+                    'encrypted' => self::anyEncrypted($stored),
                     'blocked' => $this->coverBlocks->isBlocked($nodeId, $bookId),
                 ];
                 if (count($matches) >= self::MAX_MATCHES) {
@@ -219,6 +224,23 @@ class CoverTakedownService
         }
 
         return $matches;
+    }
+
+    /**
+     * True when a stored file is an encrypted cover (ADR-077), which the
+     * page cannot display: the operator removes it from its ids alone.
+     *
+     * @param list<string> $paths
+     */
+    private static function anyEncrypted(array $paths): bool
+    {
+        foreach ($paths as $path) {
+            if (CoverStorage::isEncryptedFile($path)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function assertTarget(string $nodeId, string $bookId): void

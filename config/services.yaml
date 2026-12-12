@@ -1,6 +1,10 @@
 parameters:
     sidecar_default: null
     covers_directory: '%kernel.project_dir%/var/data/covers'
+    # Where a cover is written before it is renamed into place (ADR-077).
+    # Must stay a sibling of covers_directory: on the same filesystem, so the
+    # rename is atomic, and outside it, where every entry is a library.
+    cover_staging_directory: '%kernel.project_dir%/var/data/cover-uploads'
     # ADR-031: mailbox ownership enforcement. Shadow-by-default (false) so the
     # ownership check logs hijack attempts without blocking. Flip to "1" via the
     # MAILBOX_OWNERSHIP_ENFORCED env var after the 72h shadow window.

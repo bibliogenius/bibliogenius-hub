@@ -42,6 +42,8 @@ final class HubEventGlossary
             'Profile update rejected: peer tried to modify a profile it does not own.',
         'upsert failed' =>
             'Profile update failed: database issue. Check Context for detail.',
+        'cover store failed' =>
+            'A cover upload was refused with a 500 because the file could not be written: disk full, or the covers or cover-uploads directory under var/data is missing or not writable by the hub. The owner\'s app sends it again at its next push.',
         'registration shares a device fingerprint' =>
             'A new profile registered with the device fingerprint of an existing one. Usually a reinstall that left the former profile behind; nothing is deleted. Logged once, when the fingerprint becomes shared: later profiles on it only show in the Shared Device Fingerprints table.',
         'hijack_attempt' =>

@@ -6,6 +6,7 @@
 <p>
     For a rights holder's request to remove a cover from the directory. Paste the book's ISBN,
     or the image URL if the request contains one, check the thumbnail, then remove it.
+    An encrypted cover cannot be shown: it is removed from the ids in its URL alone.
     The cover stays on the owner's device and with their direct contacts: only the directory stops serving it.
 </p>
 
@@ -45,7 +46,9 @@
             {% for m in result.matches %}
                 <tr>
                     <td>
-                        {% if m.stored %}
+                        {% if m.stored and m.encrypted %}
+                            <span class="text-muted">Encrypted, not viewable</span>
+                        {% elseif m.stored %}
                             <img src="{{ path('api_directory_cover_get', {nodeId: m.node_id, bookId: m.book_id}) }}"
                                  alt="Stored cover{{ m.title ? ' of ' ~ m.title : '' }}" width="80" loading="lazy">
                         {% else %}

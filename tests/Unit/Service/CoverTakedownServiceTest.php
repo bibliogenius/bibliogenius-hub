@@ -45,14 +45,14 @@ final class CoverTakedownServiceTest extends TestCase
         rmdir($this->coversDirectory);
     }
 
-    private function storeCover(string $nodeId, string $bookId): string
+    private function storeCover(string $nodeId, string $bookId, string $content = "\xFF\xD8\xFF"): string
     {
         $dir = $this->coversDirectory . '/' . $nodeId;
         if (!is_dir($dir)) {
             mkdir($dir, 0755, true);
         }
         $path = $dir . '/' . $bookId . '.jpg';
-        file_put_contents($path, "\xFF\xD8\xFF");
+        file_put_contents($path, $content);
 
         return $path;
     }
@@ -150,6 +150,75 @@ final class CoverTakedownServiceTest extends TestCase
         self::assertSame(self::BOOK_UUID, $result['matches'][0]['book_id']);
         self::assertSame('Library A', $result['matches'][0]['library']);
         self::assertTrue($result['matches'][0]['stored']);
+        self::assertFalse($result['matches'][0]['encrypted']);
+    }
+
+    /**
+     * The operator cannot look at an encrypted cover (ADR-077 D1): the match
+     * says so, and the page shows a notice where the thumbnail would be. The
+     * ids are all a removal needs.
+     */
+    public function testCoverUrlOfAnEncryptedCoverIsFlaggedAsNotViewable(): void
+    {
+        $this->storeCover(self::NODE_A, self::BOOK_UUID, 'BGK1' . 'opaque bytes');
+
+        $result = $this->service(displayName: 'Library A')->search(
+            'https://hub.example/api/directory/' . self::NODE_A . '/covers/' . self::BOOK_UUID . '?v=3',
+        );
+
+        self::assertSame('url', $result['kind']);
+        self::assertCount(1, $result['matches']);
+        self::assertTrue($result['matches'][0]['stored']);
+        self::assertTrue($result['matches'][0]['encrypted']);
+    }
+
+    public function testCoverUrlWithNoStoredFileIsNotFlaggedEncrypted(): void
+    {
+        $result = $this->service()->search(
+            '/api/directory/' . self::NODE_A . '/covers/' . self::BOOK_UUID,
+        );
+
+        self::assertFalse($result['matches'][0]['stored']);
+        self::assertFalse($result['matches'][0]['encrypted']);
+    }
+
+    /**
+     * A library that turned approval off keeps encrypted files until its
+     * next push replaces them: the ISBN search then finds a cover it cannot
+     * show.
+     */
+    public function testIsbnSearchFlagsAnEncryptedCover(): void
+    {
+        $this->storeCover(self::NODE_A, self::BOOK_UUID, 'BGK1' . 'opaque bytes');
+        $this->storeCover(self::NODE_A, self::OTHER_UUID);
+
+        $result = $this->service([[
+            'node_id' => self::NODE_A,
+            'display_name' => 'Library A',
+            'catalog_payload' => json_encode([
+                ['isbn' => '9782070368228', 'book_uuid' => self::BOOK_UUID, 'title' => 'The Book'],
+                ['isbn' => '9782070368228', 'book_uuid' => self::OTHER_UUID, 'title' => 'Second copy'],
+            ]),
+        ]])->search('9782070368228');
+
+        self::assertCount(2, $result['matches']);
+        self::assertTrue($result['matches'][0]['encrypted']);
+        self::assertFalse($result['matches'][1]['encrypted']);
+    }
+
+    public function testBlockDeletesAnEncryptedCoverFromItsIdsAlone(): void
+    {
+        $path = $this->storeCover(self::NODE_A, self::BOOK_UUID, 'BGK1' . 'opaque bytes');
+        $blocks = $this->createMock(CoverBlockRepository::class);
+        $blocks->expects($this->once())
+            ->method('add')
+            ->with(self::NODE_A, self::BOOK_UUID, null)
+            ->willReturn(true);
+
+        $outcome = $this->service(blocks: $blocks)->block(self::NODE_A, self::BOOK_UUID, null);
+
+        self::assertSame(['created' => true, 'file_deleted' => true], $outcome);
+        self::assertFileDoesNotExist($path);
     }
 
     /**
