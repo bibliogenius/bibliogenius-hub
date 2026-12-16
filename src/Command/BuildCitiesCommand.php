@@ -23,9 +23,9 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * the populated-place feature codes the directory picker cares about, and
  * writes a compact gzipped JSON array to `public/static/cities/{CC}.json.gz`.
  *
- * The output schema, kept frozen by the Flutter `CityRepository` parser:
+ * The output schema (ADR-036), read by the Flutter `CityRepository` parser:
  *
- *     [[id,"name","admin1",lat,lon], ...]
+ *     [[id,"name","admin1_code","admin1_name","admin2_code","admin2_name",lat,lon], ...]
  *
  * with lat/lon quantized to 4 decimals (~10 m precision; ADR-035 §2bis).
  *
@@ -506,7 +506,7 @@ class BuildCitiesCommand extends Command
      * Download admin1CodesASCII.txt + admin2Codes.txt from GeoNames once
      * per run and parse them into associative arrays the per-country
      * loop can look up by composite key. Both files are tiny enough to
-     * fit in memory (~150 KB and ~4 MB raw respectively).
+     * fit in memory (a few MB raw at most).
      *
      * @return array{0: array<string, string>, 1: array<string, string>}
      */
