@@ -2,7 +2,7 @@
 # (CVE-2026-126714, CVE-2026-115560 and the other 2026-11-19 PHP fixes).
 # Pin the PHP patch too: a bare "-php8.3" tag stops being rebuilt once its
 # FrankenPHP release is superseded, silently freezing PHP. Bump deliberately.
-FROM dunglas/frankenphp:1.13.6-php8.3.37
+FROM dunglas/frankenphp:1.14.2-php8.3.38
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
