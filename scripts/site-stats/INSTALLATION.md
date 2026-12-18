@@ -369,10 +369,10 @@ curl -u IDENTIFIANT -s https://bibliogenius.org/stats/audience.csv | head -n 1
 curl -u IDENTIFIANT -s -o /dev/null -w '%{http_code}\n' https://bibliogenius.org/stats/.last-day
 ```
 
-**VPS.** Recoupement avec la requête de l'annexe A, lancée à la main dans la foulée du premier passage (lecture seule). Elle affiche dans l'ordre : profils inscrits, vus 24 h, vus 7 j, vus 28 j, listés, listés vus 28 j, avec messagerie :
+**VPS.** Recoupement avec la requête de l'annexe A, lancée à la main dans la foulée du premier passage (lecture seule). Chaque colonne porte un nom (sans nom, `dbal:run-sql` n'afficherait qu'une des colonnes `count`) :
 
 ```bash
-docker exec hub-prod php bin/console dbal:run-sql "SELECT COUNT(*), COUNT(*) FILTER (WHERE last_seen_at >= now() - interval '24 hours'), COUNT(*) FILTER (WHERE last_seen_at >= now() - interval '7 days'), COUNT(*) FILTER (WHERE last_seen_at >= now() - interval '28 days'), COUNT(*) FILTER (WHERE is_listed), COUNT(*) FILTER (WHERE is_listed AND last_seen_at >= now() - interval '28 days'), COUNT(*) FILTER (WHERE relay_mailbox_id IS NOT NULL) FROM library_profiles"
+docker exec hub-prod php bin/console dbal:run-sql "SELECT COUNT(*) AS inscrits, COUNT(*) FILTER (WHERE last_seen_at >= now() - interval '24 hours') AS vus_24h, COUNT(*) FILTER (WHERE last_seen_at >= now() - interval '7 days') AS vus_7j, COUNT(*) FILTER (WHERE last_seen_at >= now() - interval '28 days') AS vus_28j, COUNT(*) FILTER (WHERE is_listed) AS listes, COUNT(*) FILTER (WHERE is_listed AND last_seen_at >= now() - interval '28 days') AS listes_vus_28j, COUNT(*) FILTER (WHERE relay_mailbox_id IS NOT NULL) AS avec_messagerie FROM library_profiles"
 ```
 
 **VPS.** Les mêmes chiffres, lus dans le fichier publié pour le relevé du jour (une ligne `métrique,valeur` par chiffre, dans l'ordre alphabétique des métriques, et non dans celui de la requête) ; chaque valeur doit être égale à celle de la requête précédente (à une unité près sur les fenêtres 24 h, 7 j et 28 j si un appareil s'est manifesté entre les deux commandes) :
