@@ -93,3 +93,72 @@ complet, adresse complète du site d'origine, paramètre de l'adresse autre que
 « ref ». Un User-Agent complet, croisé avec une heure à la seconde,
 permettrait de suivre une personne de page en page ; réduit à une famille de
 navigateur et à un type d'appareil, il ne le permet plus de façon fiable.
+
+
+Relevé d'audience du hub : audience.csv
+=======================================
+
+audience.csv : chiffres agrégés du serveur BiblioGenius (le « hub »),
+relevés chaque vendredi vers 06:00 UTC. Le fichier est réécrit en entier
+à chaque relevé et contient tout l'historique depuis le premier.
+  - CSV en UTF-8, séparateur virgule, une ligne d'en-tête, non compressé.
+  - Adresse fixe : https://bibliogenius.org/stats/audience.csv, avec les
+    mêmes identifiants que les fichiers du journal.
+  - Remplacé d'un coup : un outil qui le lit pendant un relevé obtient
+    l'ancienne version ou la nouvelle, jamais un fichier à moitié écrit.
+
+Format long : une ligne par valeur. Les colonnes et les codes sont ceux de
+l'extrait envoyé le 10/12/2026 (audience_2026-12-10.csv) : un tableau
+construit sur cet extrait lit ce fichier sans changement.
+
+date_debut        Premier jour couvert (AAAA-MM-JJ).
+date_fin          Dernier jour couvert.
+granularite       instantane : état au jour du relevé (date_debut = date_fin).
+                  semaine : du lundi au dimanche ; la semaine en cours
+                  s'arrête au jour du relevé.
+source            hub.
+plateforme        toutes (le hub ne distingue pas les systèmes).
+metrique          Code de la métrique, voir ci-dessous.
+dimension         Vide pour un total ; version_app pour la ventilation par
+                  version de l'application.
+valeur_dimension  TOTAL pour un total ; sinon la version (1.7.0), unknown
+                  (version non transmise) ou other (valeur qui n'est pas un
+                  numéro de version). Les numéros de build sont regroupés :
+                  1.5.0+506 et 1.5.0+507 comptent en 1.5.0.
+valeur            Nombre entier, ou décimal avec un point.
+unite             profils ou messageries.
+fichier_source    audience_snapshot (table du hub d'où vient la valeur).
+note              Heure du relevé, ou avertissement sur la série.
+
+Métriques (toutes en granularite instantane, sauf la dernière) :
+
+hub_profils_inscrits          Profils enregistrés sur le hub.
+hub_profils_vus_24h, _7j, _28j
+                              Profils qui ont contacté le hub dans la
+                              fenêtre. _28j est aussi ventilé par version.
+hub_profils_listes_annuaire   Profils visibles dans l'annuaire.
+hub_profils_listes_vus_28j    Les mêmes, vus sur 28 jours.
+hub_profils_avec_messagerie   Profils qui ont une messagerie de relais.
+hub_messageries               Messageries de relais.
+hub_messageries_lues_24h, _7j, _28j
+                              Messageries relevées dans la fenêtre.
+hub_nouveaux_profils          Profils créés dans la semaine (granularite
+                              semaine). Chaque relevé recompte ses 12
+                              dernières semaines ; le fichier garde le
+                              dernier comptage de chaque semaine.
+
+Limites :
+- Un profil n'est pas une personne : c'est une installation de
+  l'application qui a accepté de s'inscrire sur le hub (obligatoire avant
+  la version 1.5.0, sur accord depuis). Ce n'est pas le nombre
+  d'utilisateurs.
+- hub_nouveaux_profils ne compte que les profils encore présents au
+  relevé : le hub efface chaque nuit les profils inactifs non listés, les
+  semaines anciennes sont donc sous-estimées (la colonne note le
+  rappelle).
+- Un vendredi sans relevé est perdu pour les fenêtres 24 h, 7 j et 28 j :
+  le hub ne garde que la dernière date de passage de chaque profil.
+- Aucune ventilation par pays ou par modèle d'appareil.
+
+Ce que ce fichier ne contient jamais : identifiant de profil ou d'appareil,
+nom de bibliothèque, adresse, ni aucune valeur propre à une installation.

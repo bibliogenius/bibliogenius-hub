@@ -260,3 +260,154 @@ cat /var/lib/bibliogenius-stats/.last-day
 - Un jour manqué (cron arrêté, VPS éteint) est rattrapé au passage suivant, tant qu'il est encore dans le journal (90 jours, 50 Mo au plus).
 
 Pour tester le script sur le Mac : `bash scripts/site-stats/test-archive-access-log.sh`.
+
+# Relevé d'audience du hub (`audience.csv`) : installation sur le VPS
+
+Chaque vendredi matin, `publish-audience.sh` fait deux choses. Il enregistre d'abord dans la base du hub les chiffres agrégés du jour (`app:audience:snapshot` : profils inscrits, vus sur 24 h, 7 j et 28 j, versions de l'app, profils listés, messageries, nouveaux profils par semaine). Il publie ensuite tous les relevés dans `/var/lib/bibliogenius-stats/audience.csv` (`app:audience:export`), au format long de l'extrait envoyé à l'analyste. Le fichier est servi par le même bloc `/stats/` que les CSV du journal, avec les mêmes comptes : rien à changer dans Caddy. Les mêmes chiffres se lisent dans le back-office du hub, menu « Audience ».
+
+Chaque étape indique la machine. **Mac** : le terminal du Mac, dossier `bibliogenius-hub`, invite `federico@macbook-pro`. **VPS** : une session ouverte par `make vps-ssh`, en root, invite `root@bibliogenius-hub-vps`. Vérifier l'invite avant de taper.
+
+## A. Déployer le hub
+
+**Mac.** Déployer la version du hub qui contient le relevé. Au démarrage, le conteneur crée la table `audience_snapshot` (nouvelle table, aucune table existante n'est modifiée) :
+
+```bash
+make deploy-vps
+```
+
+**VPS.** Confirmer le nom du conteneur du hub ; la ligne attendue est `hub-prod` (le script l'utilise par défaut) :
+
+```bash
+docker ps --format '{{.Names}}' | grep hub
+```
+
+**VPS.** Vérifier que la table existe ; la commande doit afficher un tableau avec `count` à `0` :
+
+```bash
+docker exec hub-prod php bin/console dbal:run-sql "SELECT COUNT(*) FROM audience_snapshot"
+```
+
+## B. Installer le script
+
+**Mac.** Envoyer le script dans `/tmp` du VPS :
+
+```bash
+scp -F ~/.ssh/bibliogenius.config scripts/site-stats/publish-audience.sh hub-vps:/tmp/
+```
+
+**VPS.** L'installer, propriété de root, modifiable par root seul :
+
+```bash
+install -o root -g root -m 755 /tmp/publish-audience.sh /usr/local/bin/bibliogenius-publish-audience
+```
+
+**VPS.** Supprimer la copie de `/tmp` :
+
+```bash
+rm /tmp/publish-audience.sh
+```
+
+## C. Premier passage à la main
+
+**VPS.** Lancer le script une fois, en root. root fait le relevé et l'export dans un fichier temporaire privé, hors du dossier ; la copie dans `/var/lib/bibliogenius-stats/` se fait ensuite en tant que `caddy` (`runuser`), qui possède ce dossier : root n'y crée ni n'y modifie aucun fichier. Le fichier publié appartient à `caddy`, en `640` :
+
+```bash
+/usr/local/bin/bibliogenius-publish-audience
+```
+
+Il affiche `[OK] Audience snapshot of AAAA-MM-JJ HH:MM: 23 figure(s) recorded.` (le nombre dépend des versions de l'app vues sur 28 j : 23 lignes fixes, plus une par version), puis `audience.csv published: N row(s)`. Le relancer le même jour remplace le relevé du jour : le nombre de lignes publiées ne change pas.
+
+**VPS.** Vérifier le fichier, ses droits et l'absence du fichier temporaire ; la liste doit montrer `audience.csv` en `-rw-r----- caddy caddy`, et aucun fichier temporaire `.audience.csv.` suivi de six caractères :
+
+```bash
+ls -la /var/lib/bibliogenius-stats/
+```
+
+## D. Cron
+
+**VPS.** Vérifier le fuseau du VPS ; il doit afficher `Etc/UTC`, et la ligne de cron s'écrit alors directement en UTC :
+
+```bash
+timedatectl | grep 'Time zone'
+```
+
+**VPS.** Ouvrir la crontab de root (pas celle de `caddy`, qui ne peut pas lancer `docker exec`) :
+
+```bash
+crontab -e
+```
+
+**VPS.** Y ajouter cette ligne, qui lance le relevé chaque vendredi à 06:00 UTC (loin du passage de 03:30 de l'archive du journal) et envoie sa sortie dans le journal système :
+
+```
+0 6 * * 5 /usr/local/bin/bibliogenius-publish-audience 2>&1 | logger -t bibliogenius-audience
+```
+
+**VPS.** Vérifier que la ligne est enregistrée ; la commande doit l'afficher :
+
+```bash
+crontab -l | grep bibliogenius-publish-audience
+```
+
+## E. Vérifications
+
+**Mac.** Sans identifiants, le fichier doit répondre `401` :
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://bibliogenius.org/stats/audience.csv
+```
+
+**Mac.** Avec identifiants, la première ligne doit être exactement `date_debut,date_fin,granularite,source,plateforme,metrique,dimension,valeur_dimension,valeur,unite,fichier_source,note` (curl demande le mot de passe) :
+
+```bash
+curl -u IDENTIFIANT -s https://bibliogenius.org/stats/audience.csv | head -n 1
+```
+
+**Mac.** Les fichiers qui commencent par un point (dont le fichier temporaire pendant l'écriture) ne doivent jamais être servis ; on le vérifie sur le repère `.last-day`, toujours présent ; réponse attendue `404`, même authentifié :
+
+```bash
+curl -u IDENTIFIANT -s -o /dev/null -w '%{http_code}\n' https://bibliogenius.org/stats/.last-day
+```
+
+**VPS.** Recoupement avec la requête de l'annexe A, lancée à la main dans la foulée du premier passage (lecture seule). Elle affiche dans l'ordre : profils inscrits, vus 24 h, vus 7 j, vus 28 j, listés, listés vus 28 j, avec messagerie :
+
+```bash
+docker exec hub-prod php bin/console dbal:run-sql "SELECT COUNT(*), COUNT(*) FILTER (WHERE last_seen_at >= now() - interval '24 hours'), COUNT(*) FILTER (WHERE last_seen_at >= now() - interval '7 days'), COUNT(*) FILTER (WHERE last_seen_at >= now() - interval '28 days'), COUNT(*) FILTER (WHERE is_listed), COUNT(*) FILTER (WHERE is_listed AND last_seen_at >= now() - interval '28 days'), COUNT(*) FILTER (WHERE relay_mailbox_id IS NOT NULL) FROM library_profiles"
+```
+
+**VPS.** Les mêmes chiffres, lus dans le fichier publié pour le relevé du jour (une ligne `métrique,valeur` par chiffre, dans l'ordre alphabétique des métriques, et non dans celui de la requête) ; chaque valeur doit être égale à celle de la requête précédente (à une unité près sur les fenêtres 24 h, 7 j et 28 j si un appareil s'est manifesté entre les deux commandes) :
+
+```bash
+grep -E "^$(date -u +%F),.*,hub_profils_(inscrits|vus_24h|vus_7j|vus_28j|listes_annuaire|listes_vus_28j|avec_messagerie),,TOTAL," /var/lib/bibliogenius-stats/audience.csv | cut -d, -f6,9
+```
+
+**Navigateur.** Le menu « Audience » du back-office (`https://hub.bibliogenius.org/admin`) doit afficher le relevé du jour.
+
+**VPS, le samedi suivant.** Le passage du vendredi doit apparaître dans le journal système :
+
+```bash
+journalctl -t bibliogenius-audience --since '2 days ago'
+```
+
+## F. LISEZMOI.txt
+
+**Mac.** Envoyer la nouvelle version du LISEZMOI, qui décrit `audience.csv` :
+
+```bash
+scp -F ~/.ssh/bibliogenius.config scripts/site-stats/LISEZMOI.txt hub-vps:/tmp/
+```
+
+**VPS.** La mettre en place, puis supprimer la copie :
+
+```bash
+install -o caddy -g caddy -m 640 /tmp/LISEZMOI.txt /var/lib/bibliogenius-stats/LISEZMOI.txt && rm /tmp/LISEZMOI.txt
+```
+
+## Dépannage et sauvegarde
+
+- `ERROR: app:audience:... failed; audience.csv left untouched` : le hub n'a pas répondu (conteneur arrêté, base inaccessible) ; l'ancien `audience.csv` reste servi. Relancer le script à la main une fois le hub rétabli.
+- `ERROR: another run is in progress` : un autre passage est en cours (cron et lancement à la main le même matin) ; attendre sa fin et relancer si besoin. Le verrou est libéré automatiquement à la fin du passage, même en erreur.
+- `ERROR: could not write audience.csv as caddy` : la copie dans le dossier a échoué (droits du dossier, disque plein) ; l'ancien `audience.csv` reste servi.
+- `ERROR: unexpected first line in the export` : la commande a écrit autre chose que le CSV (message PHP par exemple) ; lire la sortie de `docker exec hub-prod php bin/console app:audience:export | head`.
+- Un vendredi manqué est perdu pour les fenêtres 24 h, 7 j et 28 j (le hub ne garde que la dernière date de passage de chaque profil) ; les nouveaux profils de la semaine, eux, sont recomptés au relevé suivant.
+- Sauvegarde : `audience.csv` n'est pas copié par `make stats-backup`, et n'en a pas besoin. Il se recalcule entièrement depuis la table `audience_snapshot`, sauvegardée avec la base du hub.
