@@ -470,6 +470,7 @@ class DashboardController extends AbstractDashboardController
         yield MenuItem::linkToCrud('Mailboxes', 'fas fa-envelope', \App\Entity\RelayMailbox::class);
         yield MenuItem::section('Monitoring');
         yield MenuItem::linkToCrud('Hub Events', 'fas fa-clipboard-list', \App\Entity\HubEvent::class);
+        yield MenuItem::linkToRoute('Audience', 'fas fa-chart-line', 'admin_audience_index');
         yield MenuItem::section('System');
         yield MenuItem::linkToCrud('Users', 'fas fa-users', \App\Entity\User::class);
     }

@@ -1,0 +1,132 @@
+{% extends '@EasyAdmin/page/content.html.twig' %}
+
+{% block page_title %}Audience{% endblock %}
+
+{% block main %}
+<p>
+    Weekly snapshots of the hub's audience, recorded by <code>app:audience:snapshot</code> (cron, Friday morning UTC).
+    Aggregates only. The same figures are published for the analyst at <code>/stats/audience.csv</code>.
+    The hub only counts installations that agreed to register (since 1.5.0): it is not the number of users.
+</p>
+
+{% if last_taken_at is null %}
+    <div class="alert alert-warning" role="status">No snapshot yet: the weekly cron has not run.</div>
+{% elseif stale %}
+    <div class="alert alert-warning" role="status">
+        Last snapshot <span data-utc="{{ last_taken_at|replace({' ': 'T'}) }}Z">{{ last_taken_at }} UTC</span>, more than {{ stale_after_days }} days ago: the weekly cron is probably not running.
+    </div>
+{% else %}
+    <p class="text-muted">Last snapshot: <span data-utc="{{ last_taken_at|replace({' ': 'T'}) }}Z">{{ last_taken_at }} UTC</span>.</p>
+{% endif %}
+
+<section aria-labelledby="audience-weekly" class="mt-4">
+    <h2 id="audience-weekly" class="h5">By week</h2>
+    {% if by_snapshot is empty %}
+        <p>No data.</p>
+    {% else %}
+        <div class="table-responsive">
+        <table class="table table-sm">
+            <caption>One line per snapshot, newest first. "Seen" = profiles that contacted the hub within the window.</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Snapshot</th>
+                    {% for label in columns %}<th scope="col" class="text-end">{{ label }}</th>{% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+            {% for date, figures in by_snapshot %}
+                <tr>
+                    <th scope="row">{{ date }}</th>
+                    {% for metric, label in columns %}<td class="text-end">{{ figures[metric] ?? '' }}</td>{% endfor %}
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    {% endif %}
+</section>
+
+<section aria-labelledby="audience-monthly" class="mt-4">
+    <h2 id="audience-monthly" class="h5">By month</h2>
+    {% if by_month is empty %}
+        <p>No data.</p>
+    {% else %}
+        <div class="table-responsive">
+        <table class="table table-sm">
+            <caption>Each month shows its last weekly snapshot (these figures are states, not sums).</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Month</th>
+                    <th scope="col">As of</th>
+                    {% for label in columns %}<th scope="col" class="text-end">{{ label }}</th>{% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+            {% for month, entry in by_month %}
+                <tr>
+                    <th scope="row">{{ month }}</th>
+                    <td>{{ entry.as_of }}</td>
+                    {% for metric, label in columns %}<td class="text-end">{{ entry.figures[metric] ?? '' }}</td>{% endfor %}
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    {% endif %}
+</section>
+
+<section aria-labelledby="audience-new-profiles" class="mt-4">
+    <h2 id="audience-new-profiles" class="h5">New profiles</h2>
+    <div class="alert alert-info" role="note">
+        Only profiles still present are counted: the nightly prune deletes inactive unlisted profiles,
+        so older weeks and months are underestimated. Each snapshot recounts its last 12 weeks; the latest count of a week is shown.
+    </div>
+    {% if weeks is empty %}
+        <p>No data.</p>
+    {% else %}
+        <div class="d-flex flex-wrap gap-4">
+            <table class="table table-sm w-auto">
+                <caption>By week (Monday to Sunday), newest first.</caption>
+                <thead>
+                    <tr><th scope="col">Week</th><th scope="col" class="text-end">New profiles</th></tr>
+                </thead>
+                <tbody>
+                {% for week in weeks %}
+                    <tr><th scope="row">{{ week.period_start }} to {{ week.period_end }}</th><td class="text-end">{{ week.value|number_format(0, '.', '') }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            <table class="table table-sm w-auto">
+                <caption>By month (weeks starting in the month), newest first.</caption>
+                <thead>
+                    <tr><th scope="col">Month</th><th scope="col" class="text-end">New profiles</th></tr>
+                </thead>
+                <tbody>
+                {% for month, count in new_profiles_by_month %}
+                    <tr><th scope="row">{{ month }}</th><td class="text-end">{{ count }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% endif %}
+</section>
+
+<section aria-labelledby="audience-versions" class="mt-4">
+    <h2 id="audience-versions" class="h5">App versions (profiles seen over 28 days, latest snapshot)</h2>
+    {% if versions is empty %}
+        <p>No data.</p>
+    {% else %}
+        <table class="table table-sm w-auto">
+            <caption>Build numbers are merged into their release; "other" = a value that is not a release number.</caption>
+            <thead>
+                <tr><th scope="col">Version</th><th scope="col" class="text-end">Profiles</th></tr>
+            </thead>
+            <tbody>
+            {% for version, count in versions %}
+                <tr><th scope="row">{{ version }}</th><td class="text-end">{{ count }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+</section>
+{% endblock %}
