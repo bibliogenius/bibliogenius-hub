@@ -99,8 +99,9 @@ Relevé d'audience du hub : audience.csv
 =======================================
 
 audience.csv : chiffres agrégés du serveur BiblioGenius (le « hub »),
-relevés chaque vendredi vers 06:00 UTC. Le fichier est réécrit en entier
-à chaque relevé et contient tout l'historique depuis le premier.
+relevés chaque vendredi vers 06:00 UTC, et chiffres des stores (Google
+Play, App Store), importés chaque semaine. Le fichier est réécrit en entier
+à chaque relevé ou import et contient tout l'historique depuis le premier.
   - CSV en UTF-8, séparateur virgule, une ligne d'en-tête, non compressé.
   - Adresse fixe : https://bibliogenius.org/stats/audience.csv, avec les
     mêmes identifiants que les fichiers du journal.
@@ -116,21 +117,30 @@ date_fin          Dernier jour couvert.
 granularite       instantane : état au jour du relevé (date_debut = date_fin).
                   semaine : du lundi au dimanche ; la semaine en cours
                   s'arrête au jour du relevé.
-source            hub.
-plateforme        toutes (le hub ne distingue pas les systèmes).
+                  jour : valeur d'une journée (stores).
+source            hub, google_play ou app_store.
+plateforme        toutes (hub, qui ne distingue pas les systèmes),
+                  android (google_play), ios_ipados_macos (app_store).
 metrique          Code de la métrique, voir ci-dessous.
 dimension         Vide pour un total ; version_app pour la ventilation par
-                  version de l'application.
+                  version de l'application (hub) ; pays (code ISO à deux
+                  lettres : FR, ES...), source_acquisition ou appareil
+                  (iPhone, iPad, Mac...) pour les stores.
 valeur_dimension  TOTAL pour un total ; sinon la version (1.7.0), unknown
                   (version non transmise) ou other (valeur qui n'est pas un
                   numéro de version). Les numéros de build sont regroupés :
                   1.5.0+506 et 1.5.0+507 comptent en 1.5.0.
 valeur            Nombre entier, ou décimal avec un point.
 unite             profils ou messageries.
-fichier_source    audience_snapshot (table du hub d'où vient la valeur).
-note              Heure du relevé, ou avertissement sur la série.
+fichier_source    audience_snapshot (table du hub d'où vient la valeur) ;
+                  pour les stores, le rapport d'origine : fichier mensuel
+                  de la Play Console (stats/installs/...,
+                  stats/store_performance/...) ou rapport Apple et sa date
+                  de traitement.
+note              Heure du relevé, avertissement sur la série, ou mode de
+                  calcul (somme des pays, somme des lignes du rapport...).
 
-Métriques (toutes en granularite instantane, sauf la dernière) :
+Métriques du hub (toutes en granularite instantane, sauf la dernière) :
 
 hub_profils_inscrits          Profils enregistrés sur le hub.
 hub_profils_vus_24h, _7j, _28j
@@ -158,7 +168,57 @@ Limites :
   rappelle).
 - Un vendredi sans relevé est perdu pour les fenêtres 24 h, 7 j et 28 j :
   le hub ne garde que la dernière date de passage de chaque profil.
-- Aucune ventilation par pays ou par modèle d'appareil.
+- Le hub ne donne aucune ventilation par pays ou par modèle d'appareil.
+
+Métriques des stores (granularite jour) :
+
+play_acquisitions_appareils   Appareils sur lesquels l'application a été
+                              installée ce jour-là (Play, Daily Device
+                              Installs). Total et par pays.
+play_pertes_appareils         Appareils qui l'ont désinstallée (Daily
+                              Device Uninstalls).
+play_perte_utilisateurs       Utilisateurs qui l'ont désinstallée de tous
+                              leurs appareils (Daily User Uninstalls).
+play_evenements_installation, play_mises_a_jour, play_desinstallations
+                              Événements d'installation, de mise à jour,
+                              de désinstallation (si le rapport les donne).
+play_visiteurs_fiche          Visiteurs de la fiche Play Store. Par pays ;
+                              le total est la somme des pays.
+play_acquisitions_utilisateurs
+                              Utilisateurs qui ont installé depuis la
+                              fiche. Par pays et par source d'acquisition
+                              (somme des termes de recherche et campagnes).
+apple_premiers_telechargements, apple_retelechargements
+                              Premiers téléchargements, retéléchargements.
+apple_mises_a_jour            Mises à jour, manuelles et automatiques.
+apple_impressions, apple_vues_page_produit
+                              Affichages de l'application dans l'App
+                              Store, vues de sa page.
+apple_installations, apple_suppressions, apple_sessions,
+apple_duree_sessions (secondes), apple_plantages
+                              Utilisateurs qui partagent leurs données
+                              avec les développeurs seulement.
+apple_taux_accord_partage     Part des nouveaux téléchargeurs qui
+                              acceptent ce partage, en pourcentage.
+Les métriques Apple sont aussi ventilées par appareil (iPhone, iPad, Mac) :
+l'App Store ne mélange plus iOS et macOS si l'on prend cette ventilation.
+
+Limites des stores :
+- Retard de publication : Google publie ses rapports 3 à 7 jours après les
+  faits, Apple complète une journée en 2 à 5 jours. Les derniers jours
+  manquent ou changent encore ; l'import suivant remplace les jours qu'il
+  couvre.
+- Seuils de confidentialité d'Apple : une ligne de rapport sous 5
+  utilisateurs ou appareils est omise, et un rapport d'usage (sessions,
+  installations, plantages) n'est pas produit du tout sous ce seuil. Une
+  valeur absente n'a pas de ligne : ce n'est jamais un 0. Les totaux Apple
+  sont la somme des lignes publiées, donc parfois un peu sous-estimés.
+- Les codes ne correspondent pas toujours aux libellés des consoles : les
+  rapports automatiques n'ont pas exactement les mêmes définitions que
+  les écrans (par exemple, l'audience installée et les appareils actifs
+  de la Play Console ne sont pas encore fournis).
+- Un appareil n'est pas une personne, et Windows et Linux ne passent par
+  aucun de ces deux stores.
 
 Ce que ce fichier ne contient jamais : identifiant de profil ou d'appareil,
 nom de bibliothèque, adresse, ni aucune valeur propre à une installation.

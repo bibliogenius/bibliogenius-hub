@@ -28,3 +28,6 @@
 
 # Maintainer-specific Make overrides
 Makefile.local
+
+# Python bytecode of the Mac-side scripts (scripts/audience-stores)
+__pycache__/

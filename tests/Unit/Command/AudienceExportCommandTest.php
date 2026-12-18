@@ -114,6 +114,24 @@ final class AudienceExportCommandTest extends TestCase
         fclose($handle);
     }
 
+    public function testStoreRowsKeepTheirReportNoteAndDotDecimal(): void
+    {
+        $store = static fn (string $source, string $platform, string $metric, string $value, string $unit, string $file, string $note) => [
+            'period_start' => '2026-12-01', 'period_end' => '2026-12-01', 'granularity' => 'jour',
+            'source' => $source, 'platform' => $platform, 'metric' => $metric, 'dimension' => '',
+            'dimension_value' => 'TOTAL', 'value' => $value, 'unit' => $unit,
+            'snapshot_date' => '2026-12-18', 'taken_time' => '09:12', 'source_file' => $file, 'note' => $note,
+        ];
+        $csv = (new AudienceExportCommand($this->createStub(AudienceSnapshotRepository::class)))->buildCsv([
+            $store('google_play', 'android', 'play_acquisitions_appareils', '3.0000', 'appareils', 'stats/installs/installs_com.bibliogenius.app_202612_overview.csv', ''),
+            $store('app_store', 'ios_ipados_macos', 'apple_taux_accord_partage', '1.6100', 'pourcent', 'App Store Opt-in', 'Users Opting-In / Downloading Users x 100'),
+        ]);
+        $lines = explode("\n", rtrim($csv, "\n"));
+
+        self::assertSame('2026-12-01,2026-12-01,jour,google_play,android,play_acquisitions_appareils,,TOTAL,3,appareils,stats/installs/installs_com.bibliogenius.app_202612_overview.csv,', $lines[1]);
+        self::assertSame('2026-12-01,2026-12-01,jour,app_store,ios_ipados_macos,apple_taux_accord_partage,,TOTAL,1.61,pourcent,"App Store Opt-in","Users Opting-In / Downloading Users x 100"', $lines[2]);
+    }
+
     public function testFormatNumber(): void
     {
         self::assertSame('513', AudienceExportCommand::formatNumber('513.0000'));

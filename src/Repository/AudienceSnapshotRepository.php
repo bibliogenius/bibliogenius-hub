@@ -16,7 +16,8 @@ use Doctrine\DBAL\ParameterType;
  * or being skipped: the later measurement is the fresher one, and a manual
  * rerun after a failed cron must leave exactly one set.
  *
- * Bounded growth: about 30 rows a week, so a few thousand rows over years.
+ * Bounded growth: about 30 hub rows a week; store figures replace their
+ * periods (replacePeriods), so one row per store figure and day.
  */
 class AudienceSnapshotRepository
 {
@@ -62,6 +63,89 @@ class AudienceSnapshotRepository
     }
 
     /**
+     * Stores imported store figures (app:audience:import), all sources of
+     * the file in one transaction: either the whole file is stored, or
+     * nothing changes.
+     *
+     * For each source and metric of the file, the rows whose period starts
+     * within the dates the file covers for that metric are replaced. A
+     * store report covers past days, so the key is the period, not the
+     * import day: importing the same file twice leaves the same rows, a
+     * later file with fresher figures replaces the older ones, a value the
+     * store has since masked disappears, and the table stays bounded. A
+     * metric or a source absent from the file is never touched, so a
+     * partial import never erases the other source.
+     *
+     * @param array<string, list<AudienceRow>> $rowsBySource
+     */
+    public function replacePeriods(array $rowsBySource, \DateTimeImmutable $takenAt): int
+    {
+        $day = $takenAt->format('Y-m-d');
+        $at = $takenAt->format('Y-m-d H:i:s');
+
+        return $this->connection->transactional(function (Connection $conn) use ($rowsBySource, $day, $at): int {
+            $written = 0;
+            foreach ($rowsBySource as $source => $rows) {
+                $ranges = [];
+                foreach ($rows as $row) {
+                    $range = $ranges[$row->metric] ?? [$row->periodStart, $row->periodStart];
+                    $ranges[$row->metric] = [min($range[0], $row->periodStart), max($range[1], $row->periodStart)];
+                }
+                foreach ($ranges as $metric => [$first, $last]) {
+                    $conn->executeStatement(
+                        'DELETE FROM audience_snapshot WHERE source = ? AND metric = ? AND period_start BETWEEN ? AND ?',
+                        [$source, $metric, $first, $last],
+                    );
+                }
+                foreach ($rows as $row) {
+                    $conn->insert('audience_snapshot', [
+                        'snapshot_date' => $day,
+                        'taken_at' => $at,
+                        'source' => $source,
+                        'platform' => $row->platform,
+                        'metric' => $row->metric,
+                        'dimension' => $row->dimension,
+                        'dimension_value' => $row->dimensionValue,
+                        'granularity' => $row->granularity,
+                        'period_start' => $row->periodStart,
+                        'period_end' => $row->periodEnd,
+                        'value' => $row->value,
+                        'unit' => $row->unit,
+                        'source_file' => $row->sourceFile,
+                        'note' => $row->note,
+                    ]);
+                    ++$written;
+                }
+            }
+
+            return $written;
+        });
+    }
+
+    /**
+     * Daily totals of a store over its last $days days of data (counted
+     * back from the latest day it reported), oldest first, for the back
+     * office.
+     *
+     * @return list<array<string, string>> period_start, metric, value
+     */
+    public function findRecentDailyTotals(string $source, int $days): array
+    {
+        /** @var list<array<string, string>> */
+        return $this->connection->fetchAllAssociative(
+            "SELECT DISTINCT ON (period_start, metric) period_start, metric, value
+             FROM audience_snapshot
+             WHERE source = ? AND granularity = 'jour' AND dimension = ''
+               AND period_start > (
+                   SELECT MAX(period_start) FROM audience_snapshot WHERE source = ? AND granularity = 'jour'
+               ) - CAST(? AS INTEGER)
+             ORDER BY period_start, metric, snapshot_date DESC",
+            [$source, $source, $days],
+            [ParameterType::STRING, ParameterType::STRING, ParameterType::INTEGER],
+        );
+    }
+
+    /**
      * Every figure, once: when several snapshots measured the same period
      * (each one recounts the last 12 weeks of new profiles), the most
      * recent snapshot wins. Instant figures have one period per snapshot,
@@ -74,7 +158,7 @@ class AudienceSnapshotRepository
         /** @var list<array<string, string>> */
         return $this->connection->fetchAllAssociative(
             "SELECT period_start, period_end, granularity, source, platform, metric, dimension, dimension_value, value, unit, snapshot_date,
-                    TO_CHAR(taken_at, 'HH24:MI') AS taken_time
+                    source_file, note, TO_CHAR(taken_at, 'HH24:MI') AS taken_time
              FROM (
                 SELECT DISTINCT ON (source, platform, metric, dimension, dimension_value, granularity, period_start) *
                 FROM audience_snapshot

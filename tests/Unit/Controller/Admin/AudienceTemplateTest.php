@@ -57,6 +57,15 @@ final class AudienceTemplateTest extends TestCase
             'last_taken_at' => $lastTakenAt,
             'stale' => $stale,
             'stale_after_days' => 8,
+            'stores' => [
+                'google_play' => AudienceSeries::storeDays('google_play', [
+                    ['period_start' => '2026-12-01', 'metric' => 'play_acquisitions_appareils', 'value' => '3.0000'],
+                    ['period_start' => '2026-12-02', 'metric' => 'play_acquisitions_appareils', 'value' => '1.0000'],
+                ]) + ['imported_at' => '2026-12-18 09:12:00'],
+                'app_store' => AudienceSeries::storeDays('app_store', [
+                    ['period_start' => '2026-12-01', 'metric' => 'apple_taux_accord_partage', 'value' => '1.6100'],
+                ]) + ['imported_at' => null],
+            ],
         ]);
     }
 
@@ -69,6 +78,20 @@ final class AudienceTemplateTest extends TestCase
         self::assertStringContainsString('data-utc="2026-12-18T06:00:00Z"', $html);
         self::assertStringNotContainsString('cron is probably not running', $html);
         self::assertStringContainsString('<th scope="row">1.7.0</th><td class="text-end">40</td>', $html);
+    }
+
+    public function testStoreSectionsShowDailyTotalsOfReportedMetricsOnly(): void
+    {
+        $html = $this->render(false);
+
+        self::assertStringContainsString('Google Play (Android)', $html);
+        self::assertStringContainsString('<th scope="col" class="text-end">Device acquisitions</th>', $html);
+        self::assertStringNotContainsString('Device losses', $html, 'A metric the store did not report has no empty column.');
+        self::assertStringContainsString('<th scope="row">2026-12-02</th>', $html);
+        self::assertLessThan(strpos($html, '<th scope="row">2026-12-01</th>'), strpos($html, '<th scope="row">2026-12-02</th>'), 'Newest day first.');
+        self::assertStringContainsString('<td class="text-end">1.61</td>', $html);
+        self::assertStringContainsString('No import yet.', $html);
+        self::assertStringContainsString('data-utc="2026-12-18T09:12:00Z"', $html);
     }
 
     public function testMonthShowsItsLastSnapshotAndSumsNewProfilesByWeekStart(): void

@@ -411,3 +411,151 @@ install -o caddy -g caddy -m 640 /tmp/LISEZMOI.txt /var/lib/bibliogenius-stats/L
 - `ERROR: unexpected first line in the export` : la commande a écrit autre chose que le CSV (message PHP par exemple) ; lire la sortie de `docker exec hub-prod php bin/console app:audience:export | head`.
 - Un vendredi manqué est perdu pour les fenêtres 24 h, 7 j et 28 j (le hub ne garde que la dernière date de passage de chaque profil) ; les nouveaux profils de la semaine, eux, sont recomptés au relevé suivant.
 - Sauvegarde : `audience.csv` n'est pas copié par `make stats-backup`, et n'en a pas besoin. Il se recalcule entièrement depuis la table `audience_snapshot`, sauvegardée avec la base du hub.
+
+# Chiffres des stores (Google Play, App Store) dans `audience.csv`
+
+Chaque semaine, sur le Mac, `make audience-fetch` lit les chiffres de Google Play (rapports mensuels de la Play Console) et de l'App Store (API Analytics Reports) et écrit `var/audience-stores/AAAA-MM-JJ.csv` : des agrégats seulement, au format de `audience.csv`. `make audience-push` envoie ce fichier au hub par la connexion SSH (`app:audience:import`, sur l'entrée standard, sans copie sur le VPS), puis republie `audience.csv`. Aucun identifiant de store ne quitte le Mac : le compte Google reste dans `gcloud`, les références de la clé Apple dans le Trousseau, la clé `.p8` dans `~/.fastlane/`.
+
+Les étapes 1 à 5 se font une fois ; l'étape 6 chaque semaine. **Mac** : terminal du Mac, dossier `bibliogenius-hub`, invite `federico@macbook-pro`. **VPS** : session ouverte par `make vps-ssh`, en root, invite `root@bibliogenius-hub-vps`. **Navigateur** : la console indiquée.
+
+## 1. Clé App Store Connect de lecture
+
+**Navigateur.** App Store Connect, « Utilisateurs et accès », onglet « Intégrations », « App Store Connect API », « Clés d'équipe », bouton « + ». Nom : `BiblioGenius audience lecture`. Accès : **Sales and Reports** (« Ventes et rapports » ; le rôle le plus restreint qui lit les rapports d'analyse, il ne peut rien modifier). Télécharger la clé : Apple ne la propose qu'une fois. Noter l'**ID de la clé** (10 caractères) et l'**ID de l'émetteur** (affiché au-dessus de la liste des clés).
+
+**Mac.** Ranger la clé à côté de celle de fastlane, lisible par vous seul (remplacer `XXXXXXXXXX` par l'ID de la clé) :
+
+```bash
+mv ~/Downloads/AuthKey_XXXXXXXXXX.p8 ~/.fastlane/ && chmod 600 ~/.fastlane/AuthKey_XXXXXXXXXX.p8
+```
+
+**Mac.** Ranger ses trois références dans le Trousseau. Chaque commande demande la valeur deux fois (rien ne reste dans l'historique du terminal) : l'ID de la clé, puis l'ID de l'émetteur, puis le chemin complet du fichier (`/Users/federico/.fastlane/AuthKey_XXXXXXXXXX.p8`) :
+
+```bash
+security add-generic-password -s bg-asc-analytics-key-id -a audience -w
+```
+
+```bash
+security add-generic-password -s bg-asc-analytics-issuer-id -a audience -w
+```
+
+```bash
+security add-generic-password -s bg-asc-analytics-key-path -a audience -w
+```
+
+## 2. Demande de rapports Apple (une seule fois, clé Admin temporaire)
+
+Apple ne produit les rapports qu'après une demande, et seul le rôle Admin peut la créer. On crée donc une clé Admin pour cette seule commande, puis on la révoque.
+
+**Navigateur.** Même écran qu'à l'étape 1 : nouvelle clé `BiblioGenius audience demande (temporaire)`, accès **Admin**. La télécharger, noter son ID.
+
+**Mac.** Ranger le fichier, puis ses deux références (l'ID de l'émetteur est le même qu'à l'étape 1) :
+
+```bash
+mv ~/Downloads/AuthKey_YYYYYYYYYY.p8 ~/.fastlane/ && chmod 600 ~/.fastlane/AuthKey_YYYYYYYYYY.p8
+```
+
+```bash
+security add-generic-password -s bg-asc-analytics-admin-key-id -a audience -w
+```
+
+```bash
+security add-generic-password -s bg-asc-analytics-admin-key-path -a audience -w
+```
+
+**Mac.** Créer les demandes : une demande continue (`ONGOING`, un rapport par jour à partir de maintenant) et une photo de l'historique (`ONE_TIME_SNAPSHOT`, tout le passé disponible, nécessaire pour recouper la semaine du 05/12/2026 ; Apple en accepte une par mois). Le Mac demande l'accès au Trousseau : « Autoriser » (pas « Toujours autoriser ») :
+
+```bash
+make audience-apple-request
+```
+
+Sortie attendue : `ONGOING: request created.`, `ONE_TIME_SNAPSHOT: request created.`, puis le rappel de révoquer la clé. Relancée, la commande affiche `a request already exists, nothing created.` pour chacune.
+
+**Navigateur.** Révoquer la clé `BiblioGenius audience demande (temporaire)` (bouton « Révoquer » sur sa ligne).
+
+**Mac.** Effacer ses références et son fichier :
+
+```bash
+security delete-generic-password -s bg-asc-analytics-admin-key-id && security delete-generic-password -s bg-asc-analytics-admin-key-path && rm ~/.fastlane/AuthKey_YYYYYYYYYY.p8
+```
+
+Les premiers rapports arrivent un à deux jours plus tard. Avant, `make audience-fetch` affiche `App Store: reports not available yet`. Si l'on ne lit plus les rapports pendant longtemps, Apple arrête la demande (`stoppedDueToInactivity`) : `make audience-fetch` le dit (`no active report request`), et il faut refaire cette étape.
+
+## 3. Connexion Google (lecture seule)
+
+**Navigateur.** Play Console, « Télécharger les rapports », « Statistiques » : bouton « Copier l'URI Cloud Storage ». Le compte Google utilisé doit avoir, dans la Play Console, l'autorisation « Afficher les informations sur les applications et télécharger les rapports groupés » pour toutes les applications.
+
+**Mac.** Ajouter cette adresse dans `Makefile.local` (jamais dans le dépôt), à la place de l'exemple :
+
+```
+PLAY_REPORTS_BUCKET := gs://pubsite_prod_rev_0000000000000000000
+```
+
+**Mac.** Se connecter avec ce compte. Le navigateur s'ouvre ; la connexion ne demande que la lecture de Cloud Storage. Le jeton est gardé par `gcloud` (dossier `~/.config/gcloud/`), jamais par le dépôt :
+
+```bash
+make audience-login
+```
+
+Sortie attendue : `Credentials saved to file: [...application_default_credentials.json]`. À refaire quand `make audience-fetch` affiche `Google: no valid login` ou `Google: login expired`.
+
+## 4. Hub et script de publication
+
+**Mac.** Déployer la version du hub qui contient l'import. Au démarrage, le conteneur ajoute deux colonnes à `audience_snapshot` (`source_file`, `note`, vides pour les lignes du hub) :
+
+```bash
+make deploy-vps
+```
+
+**VPS.** Vérifier que la commande d'import existe ; la commande doit afficher l'aide de `app:audience:import` :
+
+```bash
+docker exec hub-prod php bin/console app:audience:import --help
+```
+
+**Mac.** Envoyer la nouvelle version de `publish-audience.sh` (option `--export-only`, qui republie sans refaire de relevé du hub) :
+
+```bash
+scp -F ~/.ssh/bibliogenius.config scripts/site-stats/publish-audience.sh hub-vps:/tmp/
+```
+
+**VPS.** L'installer à la place de l'ancienne, propriété de root, modifiable par root seul, puis supprimer la copie :
+
+```bash
+install -o root -g root -m 755 /tmp/publish-audience.sh /usr/local/bin/bibliogenius-publish-audience && rm /tmp/publish-audience.sh
+```
+
+La ligne de cron du vendredi ne change pas : sans option, le script fait toujours le relevé du hub puis l'export.
+
+## 5. LISEZMOI.txt
+
+Comme à l'étape F du relevé du hub : envoyer `scripts/site-stats/LISEZMOI.txt`, qui décrit maintenant les lignes `google_play` et `app_store`, et l'installer en `caddy:caddy 640`.
+
+## 6. Chaque semaine (par exemple le vendredi, après le relevé du hub)
+
+**Mac.** Lire les chiffres des deux stores :
+
+```bash
+make audience-fetch
+```
+
+Sortie attendue : `Written: var/audience-stores/AAAA-MM-JJ.csv`, puis une ligne par source, `google_play: N row(s), AAAA-MM-JJ to AAAA-MM-JJ` et `app_store: N row(s), ...`. Si des métriques des rapports ne sont rattachées à aucun code, elles sont listées sous `not mapped to a code` : rien n'est perdu, il faudra décider de leur code. Si une source échoue, la ligne `FAILED` dit pourquoi et quoi faire ; le fichier contient alors l'autre source seulement, et peut être envoyé tel quel (l'import ne touche jamais une source absente du fichier).
+
+**Mac.** L'envoyer au hub et republier `audience.csv` :
+
+```bash
+make audience-push
+```
+
+Sortie attendue : une ligne par source (`google_play: N figure(s), AAAA-MM-JJ to AAAA-MM-JJ.`), `[OK] N figure(s) imported.`, puis `audience.csv published: N row(s)`. Pour envoyer un autre fichier : `make audience-push FILE=var/audience-stores/AAAA-MM-JJ.csv`. Renvoyer le même fichier ne crée aucun doublon : pour chaque métrique, l'import remplace les jours que le fichier couvre.
+
+**Navigateur.** Le menu « Audience » du back-office montre une section par store, jour par jour.
+
+## Dépannage des stores
+
+- `Nothing imported. Line N: ...` : le hub a refusé tout le fichier (rien n'est enregistré) ; le message nomme la ligne et la raison.
+- `Google: this account cannot read the reports bucket` : autorisation de la Play Console (étape 3), ou connexion faite sans la portée de lecture (refaire `make audience-login`).
+- Si `make audience-login` refuse la liste des portées (certaines versions de `gcloud` exigent `cloud-platform`), lancer à la place `gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/cloud-platform.read-only` (lecture seule aussi pour Cloud Storage).
+- `App Store: Keychain entry ... not found` : une des entrées de l'étape 1 manque ou porte un autre nom.
+- `App Store: the key was refused` : clé révoquée, ou ID de clé et ID de l'émetteur inversés dans le Trousseau.
+- Les jours les plus récents manquent : Google publie avec 3 à 7 jours de retard, Apple complète un jour en 2 à 5 jours. Le relevé suivant les remplace.
+- Pour tester le script sur le Mac : `make audience-test`.

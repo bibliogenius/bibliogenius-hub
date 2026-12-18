@@ -7,7 +7,9 @@
 # d'audience".
 #
 # 1. app:audience:snapshot records today's aggregate figures in the hub
-#    database (a second run the same UTC day replaces them).
+#    database (a second run the same UTC day replaces them). Skipped with
+#    --export-only, used by `make audience-push` after importing store
+#    figures: the file is republished without a new hub snapshot.
 # 2. app:audience:export writes the long-format CSV on its standard output,
 #    into a private root-owned temporary file outside the stats folder,
 #    which is then checked.
@@ -25,6 +27,13 @@
 # .last-day and .lock belong to archive-access-log.sh).
 
 set -euo pipefail
+
+EXPORT_ONLY=0
+case "${1:-}" in
+  "") ;;
+  --export-only) EXPORT_ONLY=1 ;;
+  *) echo "usage: $0 [--export-only]" >&2; exit 2 ;;
+esac
 
 CONTAINER="${BIBLIOGENIUS_HUB_CONTAINER:-hub-prod}"
 STATS_DIR="${BIBLIOGENIUS_STATS_DIR:-/var/lib/bibliogenius-stats}"
@@ -48,8 +57,10 @@ umask 077
 WORK=$(mktemp)
 trap 'rm -f "$WORK"' EXIT
 
-docker exec "$CONTAINER" php bin/console app:audience:snapshot --no-interaction \
-  || fail "app:audience:snapshot failed; audience.csv left untouched"
+if (( EXPORT_ONLY == 0 )); then
+  docker exec "$CONTAINER" php bin/console app:audience:snapshot --no-interaction \
+    || fail "app:audience:snapshot failed; audience.csv left untouched"
+fi
 
 # PHP notices go to stderr, never into the published file.
 docker exec "$CONTAINER" php -d display_errors=stderr bin/console app:audience:export --no-interaction > "$WORK" \

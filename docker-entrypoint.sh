@@ -186,6 +186,11 @@ php /app/bin/console dbal:run-sql "ALTER TABLE library_profiles ADD COLUMN IF NO
 php /app/bin/console dbal:run-sql "CREATE TABLE IF NOT EXISTS audience_snapshot (id SERIAL NOT NULL, snapshot_date DATE NOT NULL, taken_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, source VARCHAR(32) NOT NULL, platform VARCHAR(32) NOT NULL, metric VARCHAR(64) NOT NULL, dimension VARCHAR(32) NOT NULL DEFAULT '', dimension_value VARCHAR(64) NOT NULL DEFAULT 'TOTAL', granularity VARCHAR(16) NOT NULL, period_start DATE NOT NULL, period_end DATE NOT NULL, value NUMERIC(18, 4) NOT NULL, unit VARCHAR(32) NOT NULL, PRIMARY KEY (id), CONSTRAINT uniq_audience_snapshot UNIQUE (snapshot_date, source, platform, metric, dimension, dimension_value, granularity, period_start))" --env=$ENV --no-interaction || echo "WARNING: audience_snapshot creation failed"
 php /app/bin/console dbal:run-sql "CREATE INDEX IF NOT EXISTS idx_audience_snapshot_metric ON audience_snapshot (source, metric, period_start)" --env=$ENV --no-interaction || true
 
+# audience_snapshot store columns (Version20261219120000 - app:audience:import)
+# The store report a figure comes from, and how it was computed.
+php /app/bin/console dbal:run-sql "ALTER TABLE audience_snapshot ADD COLUMN IF NOT EXISTS source_file VARCHAR(160) NOT NULL DEFAULT ''" --env=$ENV --no-interaction || echo "WARNING: audience_snapshot.source_file creation failed"
+php /app/bin/console dbal:run-sql "ALTER TABLE audience_snapshot ADD COLUMN IF NOT EXISTS note VARCHAR(255) NOT NULL DEFAULT ''" --env=$ENV --no-interaction || echo "WARNING: audience_snapshot.note creation failed"
+
 # Clear and warm up cache
 php /app/bin/console cache:clear --env=$ENV --no-debug || true
 php /app/bin/console cache:warmup --env=$ENV || true

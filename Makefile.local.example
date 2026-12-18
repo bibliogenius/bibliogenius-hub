@@ -11,3 +11,8 @@
 # VPS_DIR  := /opt/hub
 # VPS_SSH  := ssh -F ~/.ssh/your-ssh-config hub-vps
 # VPS_SCP  := scp -F ~/.ssh/your-ssh-config
+
+# Store audience figures (make audience-fetch): the Cloud Storage URI of the
+# Play Console reports (Download reports, Copy Cloud Storage URI). Not a
+# secret, but an account identifier: keep it out of the repository.
+# PLAY_REPORTS_BUCKET := gs://pubsite_prod_rev_0000000000000000000

@@ -65,6 +65,12 @@ help:
 	@echo "  make vps-ssh          - SSH into VPS"
 	@echo "  make stats-backup     - Copy the website access-log CSV archive to this machine"
 	@echo ""
+	@echo "Store audience figures (on this Mac, see scripts/site-stats/INSTALLATION.md):"
+	@echo "  make audience-login   - Sign in to Google, read-only access to the Play reports"
+	@echo "  make audience-apple-request - Once: ask Apple for the analytics reports"
+	@echo "  make audience-fetch   - Write var/audience-stores/YYYY-MM-DD.csv from both stores"
+	@echo "  make audience-push    - Import that file on the hub, republish audience.csv"
+	@echo ""
 
 # Login to Scaleway registry
 .PHONY: login
@@ -424,6 +430,39 @@ STATS_BACKUP_DIR ?= $(HOME)/bibliogenius-stats-backup
 .PHONY: stats-backup
 stats-backup:
 	bash scripts/site-stats/backup-to-local.sh "$(STATS_BACKUP_DIR)" $(VPS_SSH)
+
+# Store audience figures (Google Play, App Store), collected on this Mac:
+# no store credential ever reaches the VPS. See scripts/site-stats/
+# INSTALLATION.md, section "Chiffres des stores". PLAY_REPORTS_BUCKET (the
+# Play Console's Cloud Storage URI) goes in Makefile.local. Apple key
+# references are read from the Keychain by the script, never by make.
+AUDIENCE_STORES_DIR := var/audience-stores
+AUDIENCE_FETCH := python3 -I -B scripts/audience-stores/fetch_store_audience.py
+FILE ?= $(AUDIENCE_STORES_DIR)/$(shell date +%F).csv
+
+.PHONY: audience-login audience-apple-request audience-fetch audience-push audience-test
+# Google sign-in with your own account, read-only access to Cloud Storage.
+audience-login:
+	gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/devstorage.read_only
+
+# Once: ask Apple to produce the reports (temporary Admin key).
+audience-apple-request:
+	$(AUDIENCE_FETCH) apple-request
+
+# Weekly: write $(AUDIENCE_STORES_DIR)/YYYY-MM-DD.csv (aggregates only).
+audience-fetch:
+	$(AUDIENCE_FETCH) fetch --out $(AUDIENCE_STORES_DIR)
+
+# Weekly, after audience-fetch: import on the hub (standard input over SSH,
+# no copy left on the VPS), then republish audience.csv without a new hub
+# snapshot. FILE=... to send another file.
+audience-push:
+	@test -f "$(FILE)" || { echo "No file $(FILE): run make audience-fetch first, or pass FILE=..."; exit 1; }
+	$(VPS_SSH) 'docker exec -i hub-prod php bin/console app:audience:import -' < "$(FILE)"
+	$(VPS_SSH) '/usr/local/bin/bibliogenius-publish-audience --export-only'
+
+audience-test:
+	python3 -I -B scripts/audience-stores/test_fetch_store_audience.py
 
 # ---------------------------------------------------------------------------
 # Scaleway Serverless (legacy, keep for rollback during VPS migration)

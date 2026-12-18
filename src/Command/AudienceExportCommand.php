@@ -25,7 +25,9 @@ use Symfony\Component\Console\Output\OutputInterface;
  * same folder, then rename), for development and tests.
  *
  * Columns and codes are those of the extract sent to the analyst on
- * 2026-12-10: changing them breaks the analyst's tools.
+ * 2026-12-10: changing them breaks the analyst's tools. Hub figures name
+ * the table they come from; store figures (app:audience:import) name the
+ * store report and keep the note written when they were collected.
  */
 #[AsCommand(
     name: 'app:audience:export',
@@ -97,7 +99,7 @@ class AudienceExportCommand extends Command
                 $row['dimension_value'],
                 self::formatNumber((string) $row['value']),
                 $row['unit'],
-                self::FILE_SOURCE,
+                $row['source'] === HubAudienceMeasurer::SOURCE ? self::FILE_SOURCE : ($row['source_file'] ?? ''),
                 self::note($row),
             ], ',', '"', '');
         }
@@ -108,18 +110,10 @@ class AudienceExportCommand extends Command
         return $csv;
     }
 
-    /**
-     * NUMERIC comes back as "546.0000": plain integers for whole values,
-     * otherwise a dot decimal without trailing zeros, never a comma.
-     */
+    /** See AudienceRow::formatNumber(). */
     public static function formatNumber(string $value): string
     {
-        if (!str_contains($value, '.')) {
-            return $value;
-        }
-        $trimmed = rtrim(rtrim($value, '0'), '.');
-
-        return $trimmed === '' || $trimmed === '-' ? '0' : $trimmed;
+        return AudienceRow::formatNumber($value);
     }
 
     /**
@@ -128,7 +122,8 @@ class AudienceExportCommand extends Command
     private static function note(array $row): string
     {
         if ($row['source'] !== HubAudienceMeasurer::SOURCE) {
-            return '';
+            // Store figures carry the note written when they were collected.
+            return $row['note'] ?? '';
         }
         if ($row['granularity'] === AudienceRow::GRANULARITY_WEEK) {
             return sprintf(

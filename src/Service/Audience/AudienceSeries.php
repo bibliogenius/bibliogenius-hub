@@ -32,6 +32,58 @@ final class AudienceSeries
     ];
 
     /**
+     * Columns of the daily store tables, in display order (totals only; the
+     * breakdowns by country or device are in the analyst's CSV). Only the
+     * metrics a store actually reported are shown.
+     */
+    public const STORE_COLUMNS = [
+        StoreAudienceFile::SOURCE_GOOGLE_PLAY => [
+            'play_audience_installee' => 'Installed audience',
+            'play_appareils_actifs' => 'Active devices',
+            'play_acquisitions_appareils' => 'Device acquisitions',
+            'play_pertes_appareils' => 'Device losses',
+            'play_acquisitions_utilisateurs' => 'User acquisitions',
+            'play_perte_utilisateurs' => 'User losses',
+            'play_visiteurs_fiche' => 'Listing visitors',
+        ],
+        StoreAudienceFile::SOURCE_APP_STORE => [
+            'apple_premiers_telechargements' => 'First downloads',
+            'apple_retelechargements' => 'Redownloads',
+            'apple_mises_a_jour' => 'Updates',
+            'apple_impressions' => 'Impressions',
+            'apple_vues_page_produit' => 'Product page views',
+            'apple_installations' => 'Installs (opt-in)',
+            'apple_suppressions' => 'Deletions (opt-in)',
+            'apple_sessions' => 'Sessions (opt-in)',
+            'apple_plantages' => 'Crashes (opt-in)',
+            'apple_taux_accord_partage' => 'Opt-in rate (%)',
+        ],
+    ];
+
+    /**
+     * @param list<array<string, string>> $rows period_start, metric, value
+     *
+     * @return array{columns: array<string, string>, days: array<string, array<string, string>>}
+     *         the columns of $source that have data, and day => metric => value, newest first
+     */
+    public static function storeDays(string $source, array $rows): array
+    {
+        $days = [];
+        foreach ($rows as $row) {
+            $days[$row['period_start']][$row['metric']] = AudienceRow::formatNumber((string) $row['value']);
+        }
+        krsort($days);
+        $present = array_unique(array_column($rows, 'metric'));
+        $columns = array_filter(
+            self::STORE_COLUMNS[$source] ?? [],
+            static fn (string $metric) => in_array($metric, $present, true),
+            ARRAY_FILTER_USE_KEY,
+        );
+
+        return ['columns' => $columns, 'days' => $days];
+    }
+
+    /**
      * @param list<array<string, string>> $instantRows snapshot_date, metric, dimension, dimension_value, value
      *
      * @return array<string, array<string, int>> snapshot date => metric => value, newest first

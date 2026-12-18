@@ -7,6 +7,7 @@
     Weekly snapshots of the hub's audience, recorded by <code>app:audience:snapshot</code> (cron, Friday morning UTC).
     Aggregates only. The same figures are published for the analyst at <code>/stats/audience.csv</code>.
     The hub only counts installations that agreed to register (since 1.5.0): it is not the number of users.
+    Store figures (Google Play, App Store) follow the hub's tables.
 </p>
 
 {% if last_taken_at is null %}
@@ -129,4 +130,43 @@
         </table>
     {% endif %}
 </section>
+
+{% set store_titles = {google_play: 'Google Play (Android)', app_store: 'App Store (iPhone, iPad and Mac)'} %}
+{% set store_delays = {
+    google_play: 'Play publishes its reports 3 to 7 days late: the latest days are missing or still change.',
+    app_store: 'Apple completes a day within 2 to 5 days. Opt-in figures only count users who share data with developers; a value below 5 users is left out by Apple, never shown as 0.'
+} %}
+{% for source, store in stores %}
+<section aria-labelledby="audience-{{ source }}" class="mt-4">
+    <h2 id="audience-{{ source }}" class="h5">{{ store_titles[source] }}</h2>
+    <p class="text-muted">
+        Imported from the maintainer's machine (<code>make audience-fetch</code>, then <code>make audience-push</code>).
+        {% if store.imported_at is null %}No import yet.{% else %}Last import: <span data-utc="{{ store.imported_at|replace({' ': 'T'}) }}Z">{{ store.imported_at }} UTC</span>.{% endif %}
+        {{ store_delays[source] }}
+    </p>
+    {% if store.days is empty %}
+        <p>No data.</p>
+    {% else %}
+        <div class="table-responsive">
+        <table class="table table-sm">
+            <caption>Daily totals, newest first, last 35 days reported. An empty cell: no value from the store.</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Day</th>
+                    {% for label in store.columns %}<th scope="col" class="text-end">{{ label }}</th>{% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+            {% for day, figures in store.days %}
+                <tr>
+                    <th scope="row">{{ day }}</th>
+                    {% for metric, label in store.columns %}<td class="text-end">{{ figures[metric] ?? '' }}</td>{% endfor %}
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    {% endif %}
+</section>
+{% endfor %}
 {% endblock %}
