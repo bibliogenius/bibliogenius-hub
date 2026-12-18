@@ -471,6 +471,11 @@ class DashboardController extends AbstractDashboardController
         yield MenuItem::section('Monitoring');
         yield MenuItem::linkToCrud('Hub Events', 'fas fa-clipboard-list', \App\Entity\HubEvent::class);
         yield MenuItem::linkToRoute('Audience', 'fas fa-chart-line', 'admin_audience_index');
+        // The website's password-protected files (access log archive,
+        // audience.csv): a separate site with its own basic_auth accounts.
+        yield MenuItem::linkToUrl('Site stats files', 'fas fa-file-csv', 'https://bibliogenius.org/stats/')
+            ->setLinkTarget('_blank')
+            ->setLinkRel('noopener noreferrer');
         yield MenuItem::section('System');
         yield MenuItem::linkToCrud('Users', 'fas fa-users', \App\Entity\User::class);
     }
