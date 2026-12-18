@@ -180,6 +180,12 @@ php /app/bin/console dbal:run-sql "ALTER TABLE borrow_requests ADD COLUMN IF NOT
 php /app/bin/console dbal:run-sql "ALTER TABLE borrow_requests ADD COLUMN IF NOT EXISTS sealed_for_requester TEXT DEFAULT NULL" --env=$ENV --no-interaction || true
 php /app/bin/console dbal:run-sql "ALTER TABLE library_profiles ADD COLUMN IF NOT EXISTS sealed_borrow BOOLEAN NOT NULL DEFAULT false" --env=$ENV --no-interaction || true
 
+# audience_snapshot (Version20261218120000 - weekly audience figures)
+# Aggregates only, written by app:audience:snapshot, read by the back office
+# and app:audience:export. One row set per day (unique key).
+php /app/bin/console dbal:run-sql "CREATE TABLE IF NOT EXISTS audience_snapshot (id SERIAL NOT NULL, snapshot_date DATE NOT NULL, taken_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, source VARCHAR(32) NOT NULL, platform VARCHAR(32) NOT NULL, metric VARCHAR(64) NOT NULL, dimension VARCHAR(32) NOT NULL DEFAULT '', dimension_value VARCHAR(64) NOT NULL DEFAULT 'TOTAL', granularity VARCHAR(16) NOT NULL, period_start DATE NOT NULL, period_end DATE NOT NULL, value NUMERIC(18, 4) NOT NULL, unit VARCHAR(32) NOT NULL, PRIMARY KEY (id), CONSTRAINT uniq_audience_snapshot UNIQUE (snapshot_date, source, platform, metric, dimension, dimension_value, granularity, period_start))" --env=$ENV --no-interaction || echo "WARNING: audience_snapshot creation failed"
+php /app/bin/console dbal:run-sql "CREATE INDEX IF NOT EXISTS idx_audience_snapshot_metric ON audience_snapshot (source, metric, period_start)" --env=$ENV --no-interaction || true
+
 # Clear and warm up cache
 php /app/bin/console cache:clear --env=$ENV --no-debug || true
 php /app/bin/console cache:warmup --env=$ENV || true
