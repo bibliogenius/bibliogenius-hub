@@ -1,0 +1,10 @@
+# Reviewed false positives, one fingerprint per line (commit:file:rule:line).
+# Made-up tokens in a unit test
+dabd7acd693a36f8019263b717c3b1fabcca3d47:tests/Unit/Service/LibraryIdentityExporterTest.php:generic-api-key:40
+dabd7acd693a36f8019263b717c3b1fabcca3d47:tests/Unit/Service/LibraryIdentityExporterTest.php:generic-api-key:41
+dabd7acd693a36f8019263b717c3b1fabcca3d47:tests/Unit/Service/LibraryIdentityExporterTest.php:generic-api-key:42
+dabd7acd693a36f8019263b717c3b1fabcca3d47:tests/Unit/Service/LibraryIdentityExporterTest.php:generic-api-key:44
+# Example response in a doc comment
+b26e57b4b4203948cc6e148799e489e2786c4012:src/Controller/InviteController.php:generic-api-key:37
+# Shell variable in a curl command
+1156e692c26477841eef021a4296574b3b1fefbb:Makefile:curl-auth-header:95
