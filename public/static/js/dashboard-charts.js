@@ -4,6 +4,9 @@
 // blocks; everything about how they are drawn lives here, so the page carries no
 // inline script and Chart.js is served from public/static/js like this file.
 (function () {
+    // EasyAdmin loads this file on every admin page; only the dashboard has charts.
+    if (!document.getElementById('chart-loans')) return;
+
     function series(id) {
         var node = document.getElementById(id);
         return node ? JSON.parse(node.textContent) : [];
