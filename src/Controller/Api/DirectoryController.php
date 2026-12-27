@@ -97,6 +97,10 @@ class DirectoryController extends AbstractController
         $appVersion = $this->sanitizeAppVersion($data['app_version'] ?? null);
 
         $existing = $this->profileRepository->findByNodeId($nodeId);
+        // Creation only: a library already registered must stay able to update.
+        if ($existing === null && !preg_match('/^[A-Za-z0-9_-]+$/D', $nodeId)) {
+            return $this->error('node_id may only contain letters, digits, hyphens and underscores.', Response::HTTP_BAD_REQUEST);
+        }
         if ($existing !== null && $authenticated?->getNodeId() !== $nodeId) {
             // Log the failed attempt so admins can unblock manually via BO
             try {
