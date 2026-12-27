@@ -84,7 +84,8 @@ class RegistrationFailureCrudController extends AbstractCrudController
         yield IntegerField::new('bookCount', 'Books');
         yield TextField::new('clientIp', 'Client IP');
         yield TextField::new('appVersion', 'App Version')
-            ->formatValue(fn($value) => $value ?: '—');
+            // EasyAdmin prints this string as raw HTML: escape it here.
+            ->formatValue(fn($value) => htmlspecialchars($value ?: '—'));
         yield DateTimeField::new('createdAt', 'When');
     }
 }

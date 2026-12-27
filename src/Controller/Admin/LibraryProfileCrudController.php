@@ -132,7 +132,8 @@ class LibraryProfileCrudController extends AbstractCrudController
             ->setFormTypeOption('disabled', true);
         yield TextField::new('appVersion', 'App Version')
             ->setFormTypeOption('disabled', true)
-            ->formatValue(fn($value) => $value ?: '-');
+            // EasyAdmin prints this string as raw HTML: escape it here.
+            ->formatValue(fn($value) => htmlspecialchars($value ?: '-'));
         yield DateTimeField::new('lastSeenAt', 'Last Seen')
             ->setTemplatePath('admin/field/local_datetime.html.twig');
         yield DateTimeField::new('createdAt', 'Created')
